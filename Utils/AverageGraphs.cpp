@@ -66,8 +66,10 @@ void AverageGraphs()
     xmaxs.push_back(gxmax);
   }
 
-  double xmin = *std::max_element(xmins.begin(), xmins.end());
-  double xmax = *std::min_element(xmaxs.begin(), xmaxs.end());
+  sort(xmins.begin(), xmins.end());
+  sort(xmaxs.begin(), xmaxs.end());
+  double xmin = xmins[1]; // max of lower limits
+  double xmax = xmaxs[xmaxs.size() - 2]; // min of upper limits
 
   if (xmin >= xmax)
     throw std::runtime_error("AverageGraphs: graphs have no common domain");
