@@ -22,7 +22,9 @@
 #include "TGraphAsymmErrors.h"
 #include "Rtypes.h"
 // GENERAL
+#include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 #include <iostream>
@@ -65,7 +67,7 @@ std::vector<TColor> TColor_listw = {kOIVermilion, kOISkyBlue, kOIOrange,
                                     kOIBlueGreen, kOIRedPurple, kOIBlue, kOIYellow, kBlack_, kWhite_};  
 
 // Create Warmo<->Cold Palettes according to DUNE's kOIBlue and kOIRedPurple
-std::vector<Int_t> createColdToWarmPalette(Int_t nSteps) {
+inline std::vector<Int_t> createColdToWarmPalette(Int_t nSteps) {
     std::vector<Int_t> coldToWarmColors;
 
     // Define color stops (approximate cold to warm sequence)
@@ -244,7 +246,7 @@ inline void CenterTitles(TGraph *histo)
 
 
 template<typename T>
-void vector_roll(std::vector<T>& vec, int roll){
+inline void vector_roll(std::vector<T>& vec, int roll){
   if (roll > 0) std::rotate(vec.begin(), vec.begin()+vec.size()-roll, vec.end());
   if (roll < 0) std::rotate(vec.begin(), vec.begin()-roll, vec.end());
   return;
@@ -252,13 +254,12 @@ void vector_roll(std::vector<T>& vec, int roll){
 
 // --- HISTOS -------------------------------------------------------
 template<typename T>
-void make_histo_cute(T h, int line_width = 6,
+inline void make_histo_cute(T h, int line_width = 6,
                      int idx_color = 1,
                      double fill_alpha = 0.,
                      bool show_marker = false,
                      double marker_size = 1.,
                      double marker_alpha = 0.5){
-  const TColor black(TColor::GetFreeColorIndex(), 0.8, 0.4, 0.);
   int ncolor;
   if (idx_color==-1) ncolor = 1;
   else               ncolor = idx_color;
@@ -315,42 +316,47 @@ inline TH1* get_histo_from_eff(TEfficiency* eff){
 }
 
 // --- GRAPHS -------------------------------------------------------
+// Returns a clone of g with the y values (and y errors) rolled so that the
+// maximum sits at max_position_percentage of the points.
 template<typename T>
 T* g_allign_maximum(T* g, double max_position_percentage){
-  std::vector<double> y, x;
+  const int n = g->GetN();
+  if (n == 0) return g;
 
-  int n = g->GetN();
+  T* g2 = static_cast<T*>(g->Clone());
+  const double* y = g2->GetY();
+  const int max_index = std::distance(y, std::max_element(y, y + n));
+  const int roll = -max_index + int(max_position_percentage*double(n));
 
-  for (int i = 0; i < n; ++i) {
-    x.push_back(g->GetX()[i]);
-    y.push_back(g->GetY()[i]);
-  }
-
-  int max_index = std::distance(y.begin(), std::max_element(y.begin(), y.end())); 
-  vector_roll(y, -max_index+int(max_position_percentage*double(n)));
-
-  T* g2 = new T(n, &x[0], &y[0]);
+  auto roll_array = [&](double* a){
+    if (!a) return;
+    std::vector<double> v(a, a + n);
+    vector_roll(v, roll);
+    std::copy(v.begin(), v.end(), a);
+  };
+  roll_array(g2->GetY());
+  roll_array(g2->GetEY());
+  roll_array(g2->GetEYlow());
+  roll_array(g2->GetEYhigh());
 
   return g2;
 }
 
+// Scale the y values (and y errors, if any) by scale/max(y), or by scale if !norm.
 inline void g_normalize(TGraph* g, double scale, bool norm=1){
-  double max = TMath::MaxElement(g->GetN(), g->GetY());
-  if (!norm) max = 1.;
-  for (int i=0; i<g->GetN(); i++){
-    g->SetPointY(i, g->GetPointY(i)*scale/max);
-  }
-}
+  const int n = g->GetN();
+  if (n == 0) return;
+  const double max = norm ? TMath::MaxElement(n, g->GetY()) : 1.;
+  const double factor = scale/max;
 
-inline void g_normalize(TGraphErrors* g, double scale, bool norm=1){
-  double max = TMath::MaxElement(g->GetN(), g->GetY());
-  if (!norm) max = 1.;
-  for (int i=0; i<g->GetN(); i++){
-    g->SetPointY(i, g->GetPointY(i)*scale/max);
-    std::cout << g->GetPointY(i) << std::endl;
-    if (g->InheritsFrom(TGraphErrors::Class()) || g->InheritsFrom(TGraphAsymmErrors::Class()))
-      g->SetPointError(i, g->GetErrorX(i), g->GetErrorY(i)*scale/max);
-  }
+  auto scale_array = [&](double* a){
+    if (!a) return;
+    for (int i = 0; i < n; i++) a[i] *= factor;
+  };
+  scale_array(g->GetY());
+  scale_array(g->GetEY());
+  scale_array(g->GetEYlow());
+  scale_array(g->GetEYhigh());
 }
 
 inline void g_xshift(TGraph* graph, double shift) {
@@ -376,15 +382,15 @@ inline void g_subract_first_point_yvalue(TGraph* graph) {
 
 template<typename T>
 inline void g_remove_points(T* graph, const std::vector<int>& indices_to_remove) {
-  for (auto& index : indices_to_remove) {
-    graph->RemovePoint(index);
-  }
+  std::vector<int> sorted(indices_to_remove);
+  std::sort(sorted.begin(), sorted.end(), std::greater<int>());
+  sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+  for (int index : sorted) graph->RemovePoint(index);
 }
 
 // --- LINES ---------------------------------------------------------
 inline TLine* make_line(double x1, double y1, double x2, double y2,
                  int color = kGray+2, int width = 2, int style = 7, double opacity = 0.) {
-  std::cout << x1 << " " << x2 << " " << y1 << " " << y2 << std::endl;
   TLine* line = new TLine(x1, y1, x2, y2);
   line->SetLineColorAlpha(color, opacity);
   line->SetLineWidth(width);
@@ -399,7 +405,6 @@ inline TLine* make_horizontal_line(double y, TMultiGraph* mg = nullptr,
     x_min = mg->GetXaxis()->GetXmin();
     x_max = mg->GetXaxis()->GetXmax();
   }
-  std::cout << "Horizontal line: " << x_min << " " << x_max << " " << y << std::endl;
   return make_line(x_min, y, x_max, y, color, width, style, opacity);
 }
 
@@ -410,7 +415,6 @@ inline TLine* make_vertical_line(double x, TMultiGraph* mg,
     y_min = mg->GetYaxis()->GetXmin();
     y_max = mg->GetYaxis()->GetXmax();
   }
-  std::cout << "Vertical line: " << x << " " << y_min << " " << y_max << std::endl;
   return make_line(x, y_min, x, y_max, color, width, style, opacity);
 }
 
@@ -482,18 +486,23 @@ inline TLegend* build_legendh(T* gc, const char* opt="lpe", float legend_marker_
 
   TIter next(primitives);
   TObject* obj;
+  std::vector<TObject*> seen;
 
   while ((obj = next())) {
     TH1* h = dynamic_cast<TH1*>(obj);
     if (!h) continue;
+    // Skip the axis frame from DrawFrame, clones marked as legend-free,
+    // and histos drawn more than once.
+    TString name = h->GetName();
+    if (name == "hframe" || name.EndsWith("_nolegend")) continue;
+    if (std::find(seen.begin(), seen.end(), obj) != seen.end()) continue;
+    seen.push_back(obj);
 
     TH1* hl = dynamic_cast<TH1*>(h->Clone());
     hl->SetDirectory(nullptr);
     hl->SetMarkerSize(legend_marker_size);
 
     legend->AddEntry(hl, h->GetTitle(), opt);
-    printf("Legend entry: %s, option: %s\n",
-           h->GetTitle(), opt);
   }
 
   return legend;
@@ -542,20 +551,26 @@ inline TLegend* build_legend(T* gc,
 
             gl->SetMarkerSize(legend_marker_size);
 
-            TLegendEntry* entry =
-                legend->AddEntry(gl, g->GetTitle(), opt);
-            printf("Legend entry: %s, option: %s\n", g->GetTitle(), opt);
+            legend->AddEntry(gl, g->GetTitle(), opt);
         }
     }
 
     return legend;
 }
 
-void RemoveLegendEntries(TLegend* legend, const std::vector<int>& indices){
+inline void RemoveLegendEntries(TLegend* legend, const std::vector<int>& indices){
+  // Indices refer to the entries as they were added, ignoring a header row.
+  // Remove from the highest index down so earlier removals don't shift later ones.
   auto entries = legend->GetListOfPrimitives();
-  // Example: remove a specific label
-  for (auto& index : indices) {
-    auto entry = dynamic_cast<TLegendEntry *>(entries->At(index));
-    entries->Remove(entry);
+  int offset = 0;
+  auto first = dynamic_cast<TLegendEntry*>(entries->First());
+  if (first && TString(first->GetOption()).Contains("h")) offset = 1;
+
+  std::vector<int> sorted(indices);
+  std::sort(sorted.begin(), sorted.end(), std::greater<int>());
+  sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+  for (int index : sorted) {
+    TObject* entry = entries->At(index + offset);
+    if (entry) entries->Remove(entry);
   }
 }

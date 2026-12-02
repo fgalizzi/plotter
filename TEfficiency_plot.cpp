@@ -33,6 +33,7 @@ std::string draw_option = "h"; // only marker and errors "E", simple histo and e
 int h_line_width = 1; // Line width of the TH1(s)
 float fill_alpha = 1.; // Opacity of filling color
 bool show_marker  = 1;
+double marker_size  = 1.;
 double marker_alpha = 1.;
 // --- Legend settings ----------------------------------------------
 int legend_ncolumns = 1;
@@ -78,20 +79,20 @@ void TEfficiency_plot(){
 
   TH1D* h_total = (TH1D*)teff->GetTotalHistogram();
   h_total->SetTitle(h_total_title);
-  make_histo_cute(h_total,  h_line_width, color_list[2], fill_alpha, show_marker, marker_alpha);
+  make_histo_cute(h_total,  h_line_width, color_list[2], fill_alpha, show_marker, marker_size, marker_alpha);
   h_total->SetLineColor(kBlack);
   TH1D* h_passed = (TH1D*)teff->GetPassedHistogram();
   h_passed->SetTitle(h_passed_title);
-  make_histo_cute(h_passed, h_line_width, color_list[1], fill_alpha, show_marker, marker_alpha);
+  make_histo_cute(h_passed, h_line_width, color_list[1], fill_alpha, show_marker, marker_size, marker_alpha);
   h_passed->SetLineColor(kBlack);
 
   TCanvas* gc = new TCanvas(canvas_name, canvas_name, 0, 0, canvas_width, canvas_height);
-  canvas_top_margin *= 0.6;
-  gc->SetTopMargin(canvas_top_margin);   gc->SetBottomMargin(canvas_bottom_margin);
+  const double top_margin = canvas_top_margin*0.6;
+  gc->SetTopMargin(top_margin);   gc->SetBottomMargin(canvas_bottom_margin);
   gc->SetLeftMargin(canvas_left_margin); gc->SetRightMargin(canvas_right_margin);
   TPad *topPad = new TPad("topPad", "", 0.005, 0.3, 0.995, 0.995);
   TPad *bottomPad = new TPad("bottomPad", "", 0.005, 0.005, 0.995, 0.3);
-  topPad->SetTopMargin(canvas_top_margin);
+  topPad->SetTopMargin(top_margin);
   topPad->SetLeftMargin(canvas_left_margin*1.1);
   topPad->SetRightMargin(canvas_right_margin);
   topPad->SetBottomMargin(0.012);
@@ -106,7 +107,8 @@ void TEfficiency_plot(){
   TH1* topFrame;
   if (x_min > h_total->GetXaxis()->GetXmin()) x_min = h_total->GetXaxis()->GetXmin();
   if (x_max < h_total->GetXaxis()->GetXmax()) x_max = h_total->GetXaxis()->GetXmax();
-  if (y_min > h_total->GetMinimum()) y_min = h_total->GetMinimum();
+  // Counts start from 0 (min_y on log scale) so h_passed is not hidden below the frame
+  y_min = log_y ? min_y : 0.;
   if (y_max < h_total->GetMaximum()) y_max = h_total->GetMaximum()*1.05;
   if (x_axis_low!=0. || x_axis_up!=0.) {
     x_min = x_axis_low;
@@ -138,9 +140,6 @@ void TEfficiency_plot(){
                               legend_x1, legend_y1, legend_x2, legend_y2,
                               legend_ncolumns, margin, legend_fill_alpha);
   legend->SetTextFont(font); legend->SetTextSize(label_font_size);
-  auto entries = legend->GetListOfPrimitives();
-  auto entry = static_cast<TLegendEntry*>(entries->At(0));
-  entries->Remove(entry);
   legend->Draw();
   topPad->RedrawAxis();
 

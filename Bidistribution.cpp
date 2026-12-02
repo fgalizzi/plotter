@@ -76,10 +76,14 @@ void Bidistribution(){
   }
   
   TFile* root_file = TFile::Open(root_file_name, "READ");
-  TH2D* h2_distr = nullptr;
+  if (!root_file || root_file->IsZombie()) {
+    std::cout << "Cannot open " << root_file_name << std::endl;
+    return;
+  }
+  TH2* h2_distr = nullptr; // TH2D, TH2F, TH2I...
   root_file->GetObject(histo2D_name, h2_distr);
   if (!h2_distr){
-    std::cout << "Check name or try to change TH2D->TH2F..." <<  std::endl;
+    std::cout << "TH2 " << histo2D_name << " not found in " << root_file_name << std::endl;
     return;
   }
 
@@ -113,57 +117,28 @@ void Bidistribution(){
   if(z_axis_low!=0. || z_axis_up!=0.)
     h2_distr->GetZaxis()->SetRangeUser(z_axis_low, z_axis_up);
   
-  std::vector<int> h_lines_colors, v_lines_colors;
+  // Lines default to the visible axis range
+  TAxis* ax_x = h2_distr->GetXaxis();
+  TAxis* ax_y = h2_distr->GetYaxis();
+  const double vis_x_low = ax_x->GetBinLowEdge(ax_x->GetFirst());
+  const double vis_x_up  = ax_x->GetBinUpEdge(ax_x->GetLast());
+  const double vis_y_low = ax_y->GetBinLowEdge(ax_y->GetFirst());
+  const double vis_y_up  = ax_y->GetBinUpEdge(ax_y->GetLast());
+
   std::vector<TLine*> lines;
-  
-  if(x_axis_low!=0. || x_axis_up!=0.){
-    std::cout << "Setting x-axis range: " << x_axis_low << " - " << x_axis_up << std::endl;
-    for (size_t i=0; i<h_lines_y.size(); i++) {
-      h_lines_colors.push_back(kGray+2);
-      if (h_lines_x1.size() < h_lines_y.size() && h_lines_x2.size() < h_lines_y.size()) {
-        h_lines_x1.push_back(h2_distr->GetXaxis()->GetXmin());
-        h_lines_x2.push_back(h2_distr->GetXaxis()->GetXmax());
-      }
-    }
-  }
-  
-  if(y_axis_low!=0. || y_axis_up!=0.){
-    std::cout << "Setting y-axis range: " << y_axis_low << " - " << y_axis_up << std::endl;
-    for (size_t i=0; i<v_lines_x.size(); i++) {
-      if (v_lines_y1.size() < v_lines_x.size() && v_lines_y2.size() < v_lines_x.size()) {
-        v_lines_y1.push_back(y_axis_low);
-        v_lines_y2.push_back(y_axis_up);
-      }
-    }
-  }
- 
-  std::cout << "dfvfg" << std::endl;
   for (size_t i=0; i<h_lines_y.size(); i++) {
-    if (h_lines_x1.size() == h_lines_x2.size() && h_lines_x1.size() == h_lines_y.size()) {
-      lines.push_back(make_horizontal_line(h_lines_y[i], nullptr, h_lines_colors[i], 2, 7,
-                                           h_lines_x1[i], h_lines_x2[i], 0.5));
-    }
-    else {
-      printf("Warning: Inconsistent number of horizontal line coordinates. Skipping line %zu\n", i);
-      continue;
-    }
+    double x1 = i < h_lines_x1.size() ? h_lines_x1[i] : vis_x_low;
+    double x2 = i < h_lines_x2.size() ? h_lines_x2[i] : vis_x_up;
+    lines.push_back(make_line(x1, h_lines_y[i], x2, h_lines_y[i], kGray+2, 2, 7, 0.5));
   }
-  
   for (size_t i=0; i<v_lines_x.size(); i++) {
-    
-    if (v_lines_y1.size() == v_lines_y2.size() && v_lines_y1.size() == v_lines_x.size()){
-      lines.push_back(make_vertical_line(v_lines_x[i], nullptr, kGray+2, 2, 7,
-                      v_lines_y1[i], v_lines_y2[i], 0.5));
-    }
-    else {
-      std::cout << "Warning: Inconsistent number of vertical line coordinates. Skipping line " << i << std::endl;
-      continue;
-    }
+    double y1 = i < v_lines_y1.size() ? v_lines_y1[i] : vis_y_low;
+    double y2 = i < v_lines_y2.size() ? v_lines_y2[i] : vis_y_up;
+    lines.push_back(make_line(v_lines_x[i], y1, v_lines_x[i], y2, kGray+2, 2, 7, 0.5));
   }
 
   // Gradient: Sky Blue → White → Orange
   const Int_t NColors = 999; // Number of colors in the palette
-  Int_t palette[NColors];
 
   const Int_t nStops = 3;
   Double_t stops[nStops] = {0.0, white_position, 1.0};

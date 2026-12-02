@@ -240,31 +240,34 @@ void Histo_1D(){
   }
 
 
-  std::cout << "Frame" << std::endl;
-  TH1* frame;
-    // if (show_marker) h->Draw("hist same E2");
+  TH1* frame = nullptr;
   std::string s_first_draw_option = draw_option;
   std::string s_other_draw_option = "SAMES "+s_first_draw_option;
   const char* first_draw_option = s_first_draw_option.c_str();
   const char* other_draw_option = s_other_draw_option.c_str();
 
-  if (use_custom_frame){
-    std::cout << "Using custom frame" << std::endl;
-    if (x_axis_low!=0. || x_axis_up!=0.) {
+  if (histos.empty() && efficiencies.empty()) {
+    std::cout << "Nothing to draw" << std::endl;
+    return;
+  }
+
+  // Efficiencies have no TH1 to borrow axes from, so they always need a frame
+  if (use_custom_frame || histos.empty()){
+    if (use_custom_frame && ( x_axis_low!=0. || x_axis_up!=0.)) {
       x_min = x_axis_low;
       x_max = x_axis_up;
     }
-    if (y_axis_low!=0. || y_axis_up!=0.) {
+    if (use_custom_frame && (y_axis_low!=0. || y_axis_up!=0.)) {
       y_min = y_axis_low;
       y_max = y_axis_up;
     }
     frame = gc->DrawFrame(x_min, y_min, x_max, y_max);
   }
-  else if (histos.size()>efficiencies.size()){
+  else {
     frame = histos[0];
   }
-  
-  std::cout << "Framing" << std::endl;
+  const bool frame_is_drawn_frame = (frame->GetName() == TString("hframe"));
+
   frame->SetTitle(canvas_title);
   frame->GetXaxis()->CenterTitle();                  frame->GetYaxis()->CenterTitle();
   frame->GetXaxis()->SetTitle(title_x);              frame->GetYaxis()->SetTitle(title_y);
@@ -282,11 +285,13 @@ void Histo_1D(){
   if (!grid_v) gc->SetTickx(0);
   if (!grid_h) gc->SetTicky(0);
 
-  if (use_custom_frame) frame->Draw();
-  else                  frame->Draw(first_draw_option);
+  if (frame_is_drawn_frame) frame->Draw();
+  else                      frame->Draw(first_draw_option);
 
-  if (histos.size() > 0) std::cout << "Drawing histos" << std::endl;
-  if (!single_fit) {
+  if (histos.empty()) {
+    // nothing to do
+  }
+  else if (!single_fit) {
     for (auto& h : histos) {
       CenterTitles(h);
       h->Draw(other_draw_option);
@@ -295,7 +300,7 @@ void Histo_1D(){
   else {
     CenterTitles(histos[0]);
     // clone histo[0] to avoid drawing the fit
-    TH1* histo = static_cast<TH1*>(histos[0]->Clone());
+    TH1* histo = static_cast<TH1*>(histos[0]->Clone(TString(histos[0]->GetName()) + "_nolegend"));
     histo->Draw("SAMES hist");
     gStyle->SetOptStat(1110);
     histos[0]->SetMarkerSize(0.);
@@ -303,10 +308,9 @@ void Histo_1D(){
     histo->Draw("SAMES hist");
   }
 
-  if (efficiencies.size() > 0) std::cout << "Drawing efficiencies" << std::endl;
   for (auto& eff : efficiencies) {
     eff->Draw("SAME LE5");
-    if (!use_custom_frame){
+    if (!frame_is_drawn_frame){
       gPad->Update();
       auto* h_axis = eff->GetPaintedGraph();
       if (h_axis) {
@@ -316,15 +320,11 @@ void Histo_1D(){
     }
   } 
 
-  std::cout << "Drawing legend" << std::endl;
   if (plot_legend){
     auto legend = build_legendh(gc, entry_opt, legend_marker_size,
                                legend_x1, legend_y1, legend_x2, legend_y2,
                                legend_ncolumns, margin, legend_fill_alpha);
-    auto entries = legend->GetListOfPrimitives();
-    auto entry = static_cast<TLegendEntry*>(entries->At(0));
-    entries->Remove(entry);
-    legend->SetHeader(header);
+    if (header[0] != '\0') legend->SetHeader(header);
     legend->Draw();
     RemoveLegendEntries(legend, legend_entries_to_remove);
   }

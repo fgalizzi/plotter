@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <sstream>
+#include <stdexcept>
 
 #include "TFile.h"
 #include "TGraph.h"
@@ -36,14 +37,12 @@ void Read_n_columns(std::string fileName, std::vector<std::vector<double>>& y,
         //   std::cerr << "Error reading data from " << fileName 
         //     << ". The file may not have enough columns." << std::endl;
         // }
-        std::cout << "Done" << fileName << std::endl;
         return;
       }
       line.push_back(t);
     }
     for (size_t i=0; i<n_colums; i++){
       y[i].push_back(line[i]);
-      if (i==0) std::cout << line[0] << std::endl;
     }
   }
   return;
@@ -77,7 +76,6 @@ std::vector<std::pair<std::string, std::vector<double>>> read_vec_pair_CSV(const
     size_t col_index = 0;
 
     while (std::getline(ss, value, ',') && col_index < data.size()) {
-      std::cout << value << std::endl; 
       try {
         if (!value.empty()) {
           data[col_index].second.push_back(std::stod(value)); // Convert to double
@@ -92,6 +90,21 @@ std::vector<std::pair<std::string, std::vector<double>>> read_vec_pair_CSV(const
 
   infile.close();
   return data;
+}
+
+// Return the values of the column called col_name, or of column
+// default_idx when col_name is empty.
+const std::vector<double>& get_column(
+    const std::vector<std::pair<std::string, std::vector<double>>>& data,
+    const std::string& col_name, size_t default_idx) {
+  if (col_name.empty()) {
+    if (default_idx >= data.size())
+      throw std::runtime_error("CSV has fewer than " + std::to_string(default_idx+1) + " columns");
+    return data[default_idx].second;
+  }
+  for (const auto& col : data)
+    if (col.first == col_name) return col.second;
+  throw std::runtime_error("Column not found in CSV: " + col_name);
 }
 
 // --- CREATE ROOT OBJECTS FUNCTIONS --------------------------------
@@ -145,20 +158,14 @@ void create_tgraph_from_csv(std::string csv_file_name,
   std::vector<std::pair<std::string, std::vector<double>>> data;
   data = read_vec_pair_CSV(csv_file_name);
 
-  if (x_col_name == "") {
-    x_col_name = data[0].first; // Default to the first column
-  }
-  if (y_col_name == "") {
-    y_col_name = data[1].first; // Default to the second column
-  }
+  // Empty names default to the first and second columns
+  const auto& x  = get_column(data, x_col_name, 0);
+  const auto& y  = get_column(data, y_col_name, 1);
 
-  std::cout << "d" << std::endl;
-  TGraph* graph = new TGraph(data[0].second.size(),
-                            &data[0].second[0], &data[1].second[0]);
+  TGraph* graph = new TGraph(x.size(), x.data(), y.data());
   graph->SetName(tgraph_name.c_str());
   graph->SetTitle(tgraph_name.c_str());
 
-  std::cout << "d" << std::endl;
   TFile* file = TFile::Open((folder+tgraph_name+".root").c_str(), "RECREATE");
   file->cd();
   graph->Write();
@@ -177,21 +184,14 @@ void create_tgrapherrors_from_csv(std::string csv_file_name,
   std::vector<std::pair<std::string, std::vector<double>>> data;
   data = read_vec_pair_CSV(csv_file_name);
 
-  if (x_col_name == "") {
-    x_col_name = data[0].first; // Default to the first column
-  }
-  if (y_col_name == "") {
-    y_col_name = data[1].first; // Default to the second column
-  }
-  if (err_x_col_name == "") {
-    x_col_name = data[2].first;
-  }
-  if (err_y_col_name == "") {
-    y_col_name = data[3].first;
-  }
+  // Empty names default to columns 0, 1, 2, 3
+  const auto& x  = get_column(data, x_col_name, 0);
+  const auto& y  = get_column(data, y_col_name, 1);
+  const auto& ex = get_column(data, err_x_col_name, 2);
+  const auto& ey = get_column(data, err_y_col_name, 3);
 
-  TGraphErrors* graph_errors = new TGraphErrors(data[0].second.size(), &data[0].second[0], &data[1].second[0],
-                                                &data[2].second[0], &data[3].second[0]);
+  TGraphErrors* graph_errors = new TGraphErrors(x.size(), x.data(), y.data(),
+                                                ex.data(), ey.data());
 
   graph_errors->SetName(tgraph_name.c_str()); graph_errors->SetTitle(tgraph_name.c_str());
 

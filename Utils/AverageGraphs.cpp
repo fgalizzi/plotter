@@ -68,7 +68,7 @@ void AverageGraphs()
 
     if (graphs[i]==nullptr) {
       std::cout << "TGraph " << tg_name << " not found in file " << file_name << std::endl;
-      continue;
+      return;
     }
     std::cout << "TGraph " << graphs[i]->GetName() << std::endl;
 
@@ -97,10 +97,8 @@ void AverageGraphs()
     xmaxs.push_back(gxmax);
   }
 
-  sort(xmins.begin(), xmins.end());
-  sort(xmaxs.begin(), xmaxs.end());
-  double xmin = xmins[1]; // max of lower limits
-  double xmax = xmaxs[xmaxs.size() - 2]; // min of upper limits
+  double xmin = *std::max_element(xmins.begin(), xmins.end());
+  double xmax = *std::min_element(xmaxs.begin(), xmaxs.end());
 
   if (xmin >= xmax)
     throw std::runtime_error("AverageGraphs: graphs have no common domain");

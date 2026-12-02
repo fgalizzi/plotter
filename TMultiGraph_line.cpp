@@ -141,8 +141,8 @@ void TMultiGraph_line(){
     loop_on_tgraphs = true;
   }
 
-  // TGraph* g[n_graph];
-  TGraphErrors* g[n_graph];
+  // TGraph* also holds TGraphErrors / TGraphAsymmErrors
+  std::vector<TGraph*> g(n_graph, nullptr);
   TMultiGraph* mg = new TMultiGraph();
 
   std::vector<Int_t> color_list = set_palette(palette, n_graph);
@@ -162,7 +162,6 @@ void TMultiGraph_line(){
     else{
       tg_name = tgraph_names[0];
     }
-    std::cout << i << std::endl;
     input_file.GetObject(tg_name, g[i]);
 
 
@@ -175,13 +174,8 @@ void TMultiGraph_line(){
     // Manipulation
     if (subtract_first_point_yvalue) g_subract_first_point_yvalue(g[i]);
     if (allign) g[i] =     g_allign_maximum(g[i], max_position_percentage);
-    if (normalize &&
-        g[i]->InheritsFrom(TGraph::Class()) &&
-        !g[i]->InheritsFrom(TGraphErrors::Class()))          g_normalize(g[i], scale, norma);
-    if (normalize &&
-        (g[i]->InheritsFrom(TGraphErrors::Class()) ||
-         g[i]->InheritsFrom(TGraphAsymmErrors::Class())))   g_normalize(g[i], scale, norma);
-    if (x_rescale!=0.)     g_xrescale(g[i], x_rescale);
+    if (normalize)         g_normalize(g[i], scale, norma);
+    if (x_rescale!=1.)     g_xrescale(g[i], x_rescale);
     if (x_shift!=0.)       g_xshift(g[i], x_shift);
     if (x_shifts.size()>0) g_xshift(g[i], x_shifts[i]);
     if (points_to_remove.size()>0) g_remove_points(g[i], points_to_remove);
@@ -196,18 +190,10 @@ void TMultiGraph_line(){
     if (line_widths.size()>0) g[i]->SetLineWidth(line_widths[i]);
     else g[i]->SetLineWidth(g_line_width);
 
-    if (color_indices.size()==0){
-      g[i]->SetLineColor(color_list[i%color_list.size()]);
-      g[i]->SetMarkerColor(color_list[i%color_list.size()]);
-    }
-    else {
-      g[i]->SetLineColor(color_list[color_indices[i]%color_list.size()]);
-      g[i]->SetMarkerColor(color_list[color_indices[i]%color_list.size()]);
-      if (color_indices[i] < 0) {
-        g[i]->SetLineColor(kBlack);
-        g[i]->SetMarkerColor(kBlack);
-      }
-    }
+    int color_idx = (color_indices.size()>0) ? color_indices[i] : int(i);
+    int color = (color_idx < 0) ? int(kBlack) : color_list[color_idx%color_list.size()];
+    g[i]->SetLineColor(color);
+    g[i]->SetMarkerColor(color);
     
     if (marker_styles.size()==0)
       g[i]->SetMarkerStyle(marker_style);
@@ -342,7 +328,7 @@ void TMultiGraph_line(){
       continue;
     }
     if (v_bands_hw.size() > 0 && v_bands_hw[i] > 0.)
-      bands.push_back(make_vertical_band(v_lines_x[i], v_bands_hw[i], mg, v_lines_colors[i], 0.05,
+      bands.push_back(make_vertical_band(v_lines_x[i]-v_bands_hw[i], v_lines_x[i]+v_bands_hw[i], mg, v_lines_colors[i], 0.05,
                                    v_lines_y1[i], v_lines_y2[i]));
   }
 
@@ -352,7 +338,7 @@ void TMultiGraph_line(){
     auto legend = build_legend(gc, entry_opt,
                                legend_x1, legend_y1, legend_x2, legend_y2,
                                legend_ncolumns, margin, legend_fill_alpha, legend_marker_size, mg);
-    legend->SetHeader(header);
+    if (header[0] != '\0') legend->SetHeader(header);
     legend->Draw();
     RemoveLegendEntries(legend, legend_entries_to_remove);
   }
