@@ -8,6 +8,8 @@
 #include <limits>
 #include <stdexcept>
 
+#include "../PlotterUtils.hpp"
+
 
 int N = 1000; // Number of points for the averaged graph
 // ******************************************************************
@@ -23,58 +25,25 @@ TString out_file_name = "";
 
 void AverageGraphs()
 {
-  bool loop_on_files, loop_on_tgraphs;
-  size_t n_graph = 0;
-
-  if(root_files.size()>tgraph_names.size()){
-    n_graph = root_files.size();
-    loop_on_files = true;
-    loop_on_tgraphs = false;
-  }
-  else if(root_files.size()<tgraph_names.size()){
-    n_graph = tgraph_names.size();
-    loop_on_files = false;
-    loop_on_tgraphs = true;
-  }
-  else{
-    std::cout << "All true" << std::endl;
-    n_graph = root_files.size();
-    loop_on_files = true;
-    loop_on_tgraphs = true;
-  }
-
-
-  printf("Averaging %zu graphs\n", n_graph);
+  auto inputs = pair_inputs(root_files, tgraph_names);
+  printf("Averaging %zu graphs\n", inputs.size());
   std::vector<TGraph*> graphs;
 
-  for(size_t i=0; i<n_graph; i++){
-    printf("Reading graph %zu\n", i);
-    TString file_name;
-    if(loop_on_files==true) file_name = root_files[i];
-    else file_name = root_files[0];
-
+  for (const auto& [file_name, tg_name] : inputs){
+    TGraph* g = nullptr;
     TFile input_file(file_name, "READ");
-
-    TString tg_name;
-    if(loop_on_tgraphs==true){
-      tg_name = tgraph_names[i];
-    }
-    else{
-      tg_name = tgraph_names[0];
-    }
-    std::cout << i << std::endl;
-    input_file.GetObject(tg_name, graphs.emplace_back());
-
-
-    if (graphs[i]==nullptr) {
+    input_file.GetObject(tg_name, g);
+    if (!g) {
       std::cout << "TGraph " << tg_name << " not found in file " << file_name << std::endl;
       return;
     }
-    std::cout << "TGraph " << graphs[i]->GetName() << std::endl;
-
+    graphs.push_back(g);
   }
 
-
+  if (graphs.empty()) {
+    std::cout << "No graphs to average" << std::endl;
+    return;
+  }
   if (N < 2)
     throw std::invalid_argument("AverageGraphs: N must be >= 2");
 

@@ -105,7 +105,6 @@ void Bidistribution(){
   if (h2_distr->GetTitle() != title && title != "") {
     h2_distr->SetTitle(title);
   }
-  CenterTitles(h2_distr);
   
   if(rebin_x>1) h2_distr->RebinX(rebin_x);
   if(rebin_y>1) h2_distr->RebinY(rebin_y);
@@ -125,17 +124,9 @@ void Bidistribution(){
   const double vis_y_low = ax_y->GetBinLowEdge(ax_y->GetFirst());
   const double vis_y_up  = ax_y->GetBinUpEdge(ax_y->GetLast());
 
-  std::vector<TLine*> lines;
-  for (size_t i=0; i<h_lines_y.size(); i++) {
-    double x1 = i < h_lines_x1.size() ? h_lines_x1[i] : vis_x_low;
-    double x2 = i < h_lines_x2.size() ? h_lines_x2[i] : vis_x_up;
-    lines.push_back(make_line(x1, h_lines_y[i], x2, h_lines_y[i], kGray+2, 2, 7, 0.5));
-  }
-  for (size_t i=0; i<v_lines_x.size(); i++) {
-    double y1 = i < v_lines_y1.size() ? v_lines_y1[i] : vis_y_low;
-    double y2 = i < v_lines_y2.size() ? v_lines_y2[i] : vis_y_up;
-    lines.push_back(make_line(v_lines_x[i], y1, v_lines_x[i], y2, kGray+2, 2, 7, 0.5));
-  }
+  RefLines ref_lines;
+  add_ref_lines(ref_lines, true,  h_lines_y, h_lines_x1, h_lines_x2, vis_x_low, vis_x_up, {}, {}, 0.5);
+  add_ref_lines(ref_lines, false, v_lines_x, v_lines_y1, v_lines_y2, vis_y_low, vis_y_up, {}, {}, 0.5);
 
   // Gradient: Sky Blue → White → Orange
   const Int_t NColors = 999; // Number of colors in the palette
@@ -154,28 +145,23 @@ void Bidistribution(){
     canvas_right_margin *= 6.85;
   }
 
-  TCanvas* gc = new TCanvas(canvas_name, canvas_name, 0, 0, canvas_width, canvas_height);
-  gc->SetTopMargin(canvas_top_margin);   gc->SetBottomMargin(canvas_bottom_margin);
-  gc->SetLeftMargin(canvas_left_margin); gc->SetRightMargin(canvas_right_margin);
-  gc->cd();
+  TCanvas* gc = make_canvas(canvas_name);
   // gc->SetRealAspectRatio();
   gc->SetLogy(log_y); gc->SetLogx(log_x); gc->SetLogz(log_z);
   gc->SetGrid(grid_v, grid_h);
 
   // title_offset_y *= 0.90;
   h2_distr->SetTitle("");
-  h2_distr->GetXaxis()->SetTitleFont(font);             h2_distr->GetYaxis()->SetTitleFont(font);             h2_distr->GetZaxis()->SetTitleFont(font);
-  h2_distr->GetXaxis()->SetTitleSize(title_font_size);  h2_distr->GetYaxis()->SetTitleSize(title_font_size);  h2_distr->GetZaxis()->SetTitleSize(title_font_size);
-  h2_distr->GetXaxis()->SetTitleOffset(title_offset_x); h2_distr->GetYaxis()->SetTitleOffset(title_offset_y); h2_distr->GetZaxis()->SetTitleOffset(title_offset_y);
-  h2_distr->GetXaxis()->SetLabelFont(font);             h2_distr->GetYaxis()->SetLabelFont(font);             h2_distr->GetZaxis()->SetLabelFont(font);
-  h2_distr->GetXaxis()->SetLabelSize(label_font_size);  h2_distr->GetYaxis()->SetLabelSize(label_font_size);  h2_distr->GetZaxis()->SetLabelSize(label_font_size);
-  h2_distr->GetXaxis()->SetLabelOffset(label_offset_x); h2_distr->GetYaxis()->SetLabelOffset(label_offset_y); h2_distr->GetZaxis()->SetLabelOffset(label_offset_y);
-  h2_distr->GetXaxis()->SetNdivisions(406);             h2_distr->GetYaxis()->SetNdivisions(406);             h2_distr->GetZaxis()->SetNdivisions(406);       
+  style_axis(h2_distr->GetXaxis(), title_offset_x, label_offset_x);
+  style_axis(h2_distr->GetYaxis(), title_offset_y, label_offset_y);
+  style_axis(h2_distr->GetZaxis(), title_offset_y, label_offset_y);
+  for (TAxis* axis : {h2_distr->GetXaxis(), h2_distr->GetYaxis(), h2_distr->GetZaxis()})
+    axis->SetNdivisions(406);
 
   if (use_personal_palette) TColor::CreateGradientColorTable(nStops, stops, red, green, blue, NColors);
   h2_distr->SetContour(NColors);
   h2_distr->Draw("COLZ");
   if (draw_profile) h2_profile->Draw("same E1");
-  for (auto& line : lines) line->Draw("same");
+  ref_lines.Draw();
   gc->Modified(); gc->Update();
 }

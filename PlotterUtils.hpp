@@ -18,6 +18,7 @@
 #include <TEfficiency.h>
 #include <TGaxis.h>
 #include "TLatex.h"
+#include "TPaveStats.h"
 #include "TGraphErrors.h"
 #include "TGraphAsymmErrors.h"
 #include "Rtypes.h"
@@ -66,71 +67,58 @@ std::vector<TColor> TColor_list  = {kOIVermilion, kOISkyBlue, kOIOrange,
 std::vector<TColor> TColor_listw = {kOIVermilion, kOISkyBlue, kOIOrange,
                                     kOIBlueGreen, kOIRedPurple, kOIBlue, kOIYellow, kBlack_, kWhite_};  
 
-// Create Warmo<->Cold Palettes according to DUNE's kOIBlue and kOIRedPurple
+// Indices of nSteps colours interpolated through the given stops
+inline std::vector<Int_t> gradient_palette(Int_t nSteps, std::vector<Double_t> stops,
+                                           std::vector<Double_t> red,
+                                           std::vector<Double_t> green,
+                                           std::vector<Double_t> blue) {
+  Int_t firstIndex = TColor::CreateGradientColorTable(stops.size(), stops.data(),
+                                                      red.data(), green.data(), blue.data(), nSteps);
+  std::vector<Int_t> colors;
+  for (int i = 0; i < nSteps; ++i) colors.push_back(firstIndex + i);
+  return colors;
+}
+
+// Cold<->warm palettes built from DUNE's kOIBlue ... kOIVermilion
 inline std::vector<Int_t> createColdToWarmPalette(Int_t nSteps) {
-    std::vector<Int_t> coldToWarmColors;
-
-    // Define color stops (approximate cold to warm sequence)
-    const Int_t nStops = 5;
-    Double_t stops[nStops]   = {0.0, 0.25, 0.5, 0.75, 1.0};  // Equal-ish spread
-
-    Double_t red[nStops]     = {0.00, 0.35, 0.95, 0.90, 0.80};
-    Double_t green[nStops]   = {0.45, 0.70, 0.90, 0.60, 0.40};
-    Double_t blue[nStops]    = {0.70, 0.90, 0.25, 0.00, 0.00};
-
-    // Generate gradient color table
-    Int_t firstIndex = TColor::CreateGradientColorTable(nStops, stops, red, green, blue, nSteps);
-
-    // Fill the vector with color indices
-    for (int i = 0; i < nSteps; ++i) {
-        coldToWarmColors.push_back(firstIndex + i);
-    }
-
-    return coldToWarmColors;
+  return gradient_palette(nSteps, {0.0, 0.25, 0.5, 0.75, 1.0},
+                          {0.00, 0.35, 0.95, 0.90, 0.80},
+                          {0.45, 0.70, 0.90, 0.60, 0.40},
+                          {0.70, 0.90, 0.25, 0.00, 0.00});
 }
 
 inline std::vector<Int_t> createWarmToColdPalette(Int_t nSteps){
-    std::vector<Int_t> warmToColdColors;
-
-    // Define color stops (approximate warm to cold sequence)
-    const Int_t nStops = 5;
-    Double_t stops[nStops]   = {0.0, 0.20, 0.45, 0.75, 1.0};  // Equal-ish spread
-
-    Double_t red[nStops]     = {0.80, 0.90, 0.95, 0.35, 0.00};
-    Double_t green[nStops]   = {0.40, 0.60, 0.90, 0.70, 0.45};
-    Double_t blue[nStops]    = {0.00, 0.00, 0.25, 0.90, 0.70};
-
-    // Generate gradient color table
-    Int_t firstIndex = TColor::CreateGradientColorTable(nStops, stops, red, green, blue, nSteps);
-
-    // Fill the vector with color indices
-    for (int i = 0; i < nSteps; ++i) {
-        warmToColdColors.push_back(firstIndex + i);
-    }
-
-    return warmToColdColors;
+  return gradient_palette(nSteps, {0.0, 0.20, 0.45, 0.75, 1.0},
+                          {0.80, 0.90, 0.95, 0.35, 0.00},
+                          {0.40, 0.60, 0.90, 0.70, 0.45},
+                          {0.00, 0.00, 0.25, 0.90, 0.70});
 }
 
+inline std::vector<Int_t> color_numbers(const std::vector<TColor>& colors) {
+  std::vector<Int_t> numbers;
+  for (const auto& color : colors) numbers.push_back(color.GetNumber());
+  return numbers;
+}
+
+// Choose among: Default, ColdToWarm, WarmToCold, DuneWhite, fit
 inline std::vector<Int_t> set_palette(std::string palette = "Default", int n_colors = 0) {
-  if (palette == "ColdToWarm") {
-    return createColdToWarmPalette(n_colors);
-  } else if (palette == "WarmToCold") {
-    return createWarmToColdPalette(n_colors);
-  } else if (palette == "DuneWhite"){
-    std::vector<Int_t> dune_white_colors;
-    for (const auto& color : TColor_listw) {
-      dune_white_colors.push_back(color.GetNumber());
-    }
-    return dune_white_colors;
-  } else if (palette == "fit") {
-    return {kBlack, kRed};
-  } else {
-    std::vector<Int_t> default_colors;
-    for (const auto& color : TColor_list) {
-      default_colors.push_back(color.GetNumber());
-    }
-    return default_colors;
-  }
+  if (palette == "ColdToWarm") return createColdToWarmPalette(n_colors);
+  if (palette == "WarmToCold") return createWarmToColdPalette(n_colors);
+  if (palette == "DuneWhite")  return color_numbers(TColor_listw);
+  if (palette == "fit")        return {kBlack, kRed};
+  return color_numbers(TColor_list);
+}
+
+// Colour number for a palette index; a negative index gives the fallback
+inline int palette_color(const std::vector<Int_t>& colors, int idx, int fallback = kBlack) {
+  if (idx < 0 || colors.empty()) return fallback;
+  return colors[idx % colors.size()];
+}
+
+// v[i] if the vector is long enough, otherwise the fallback
+template<typename T>
+inline T pick(const std::vector<T>& v, size_t i, T fallback) {
+  return i < v.size() ? v[i] : fallback;
 }
 
 // --- WATERMARKS AND LABELS ----------------------------------------
@@ -194,6 +182,22 @@ inline TLatex* CustomTag(std::string custom_tag, float text_size){
 
 
 
+/// "DUNE Simulation" tag
+inline TLatex* Simulation(ETextAlign loc=static_cast<ETextAlign>(kHAlignLeft + kVAlignTop), bool inFrame=true)
+{
+  return TextLabel(DUNEWatermarkString() + " Simulation", loc, inFrame, kBlack);
+}
+
+/// Draw the tag chosen in a macro: "preliminary", "simulation", "mytag",
+/// any other non-empty text as a custom tag, nothing if empty.
+inline void draw_tag(const std::string& tag) {
+  if (tag.empty()) return;
+  if      (tag == "preliminary") Preliminary();
+  else if (tag == "simulation")  Simulation();
+  else if (tag == "mytag")       MyTag();
+  else                           CustomTag(tag);
+}
+
 inline void SetMyStyle(){
   // Axis titles ------------------------------------------
   gStyle->SetTitleFont(font, "xyz");
@@ -244,6 +248,73 @@ inline void CenterTitles(TGraph *histo)
   }
 
 
+
+// --- CANVAS AND AXES ----------------------------------------------
+/// Switch the style globals to a 16:9 canvas
+inline void use_horizontal_canvas() {
+  canvas_width = 1600;
+  title_offset_y *= 0.8;
+  title_offset_x *= 0.9;
+  canvas_left_margin /= 1.2;
+}
+
+/// Canvas with the margins from the style globals (or the ones given)
+inline TCanvas* make_canvas(const TString& name,
+                            double top    = canvas_top_margin,
+                            double bottom = canvas_bottom_margin,
+                            double left   = canvas_left_margin,
+                            double right  = canvas_right_margin) {
+  TCanvas* c = new TCanvas(name, name, 0, 0, canvas_width, canvas_height);
+  c->SetTopMargin(top);   c->SetBottomMargin(bottom);
+  c->SetLeftMargin(left); c->SetRightMargin(right);
+  c->cd();
+  return c;
+}
+
+/// Font, size and offsets from the style globals. A null title keeps the
+/// current one; a negative tick length keeps the current one.
+inline void style_axis(TAxis* axis, double title_offset, double label_offset,
+                       double tick_length = -1., const char* title = nullptr) {
+  axis->CenterTitle();
+  if (title) axis->SetTitle(title);
+  axis->SetTitleFont(font);   axis->SetTitleSize(title_font_size);
+  axis->SetTitleOffset(title_offset);
+  axis->SetLabelFont(font);   axis->SetLabelSize(label_font_size);
+  axis->SetLabelOffset(label_offset);
+  if (tick_length >= 0.) axis->SetTickLength(tick_length);
+}
+
+/// Style the x and y axes of a frame / histo / multigraph
+inline void style_xy_axes(TAxis* x, TAxis* y, const char* title_x, const char* title_y,
+                          double tick_length = 0.02) {
+  style_axis(x, title_offset_x, label_offset_x, tick_length, title_x);
+  style_axis(y, title_offset_y, label_offset_y, tick_length, title_y);
+}
+
+/// Borderless stat box in the macro font. Call after the pad is drawn.
+inline void style_stat_box(float alpha) {
+  gPad->Update();
+  TPaveStats* stat_box = static_cast<TPaveStats*>(gPad->GetPrimitive("stats"));
+  if (!stat_box) return;
+  stat_box->SetBorderSize(0);
+  stat_box->SetTextFont(font);
+  stat_box->SetTextSize(title_font_size);
+  stat_box->SetFillColorAlpha(kWhite, alpha);
+}
+
+// --- INPUTS -------------------------------------------------------
+/// Pair ROOT files with object names: one file and many names, many files
+/// and one name, or the i-th file with the i-th name.
+inline std::vector<std::pair<TString, TString>>
+pair_inputs(const std::vector<TString>& files, const std::vector<TString>& names) {
+  std::vector<std::pair<TString, TString>> inputs;
+  if (files.empty() || names.empty()) return inputs;
+  const size_t n = std::max(files.size(), names.size());
+  for (size_t i = 0; i < n; i++)
+    inputs.emplace_back(files.size() == n ? files[i] : files[0],
+                        names.size() == n ? names[i] : names[0]);
+  return inputs;
+}
 
 template<typename T>
 inline void vector_roll(std::vector<T>& vec, int roll){
@@ -458,6 +529,44 @@ inline TBox* make_vertical_band(double x_low, double x_high,
   }
 
   return make_band(x_low, y_min, x_high, y_max, color, alpha);
+}
+
+// --- REFERENCE LINES ---------------------------------------------
+/// Lines (and optional bands) at fixed positions, drawn together
+struct RefLines {
+  std::vector<TLine*> lines;
+  std::vector<TBox*>  bands;
+  void Draw() const {
+    for (auto* band : bands) band->Draw();
+    for (auto* line : lines) line->Draw();
+  }
+};
+
+/// Add horizontal lines at y=pos[i] (or vertical at x=pos[i]) spanning
+/// [low[i], high[i]], falling back to [default_low, default_high].
+/// band_half_widths[i] > 0 adds a shaded band of that half-width.
+inline void add_ref_lines(RefLines& out, bool horizontal,
+                          const std::vector<double>& pos,
+                          const std::vector<double>& low, const std::vector<double>& high,
+                          double default_low, double default_high,
+                          const std::vector<int>& colors = {},
+                          const std::vector<double>& opacities = {}, double default_opacity = 0.3,
+                          const std::vector<double>& band_half_widths = {},
+                          double band_alpha = 0.05) {
+  for (size_t i = 0; i < pos.size(); i++) {
+    const double p  = pos[i];
+    const double lo = pick(low, i, default_low);
+    const double hi = pick(high, i, default_high);
+    const int color = pick(colors, i, int(kGray+2));
+    const double opacity = pick(opacities, i, default_opacity);
+    if (horizontal) out.lines.push_back(make_line(lo, p, hi, p, color, 2, 7, opacity));
+    else            out.lines.push_back(make_line(p, lo, p, hi, color, 2, 7, opacity));
+
+    const double hw = pick(band_half_widths, i, 0.);
+    if (hw <= 0.) continue;
+    if (horizontal) out.bands.push_back(make_band(lo, p-hw, hi, p+hw, color, band_alpha));
+    else            out.bands.push_back(make_band(p-hw, lo, p+hw, hi, color, band_alpha));
+  }
 }
 
 // --- LEGENDS -------------------------------------------------------

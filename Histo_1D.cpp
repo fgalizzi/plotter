@@ -3,7 +3,6 @@
 #include "TStyle.h"
 #include "PlotterUtils.hpp"
 #include "TVirtualPad.h"
-#include "TPaveStats.h"
 #include <string>
 
 
@@ -89,8 +88,8 @@ std::vector<int> legend_entries_to_remove = {}; // Indices of the legend entries
 bool  show_stat_box = 1;
 float stat_box_alpha = 1.0; // Opacity of the stat box
 // --- Dune Marker --------------------------------------------------
-TString dune_marker = ""; // Options: "preliminary", "simulation"
-                               // "mytag"
+TString dune_marker = ""; // "preliminary", "simulation", "mytag",
+                          // or any other text for a custom tag
 
 
 
@@ -100,48 +99,31 @@ TString dune_marker = ""; // Options: "preliminary", "simulation"
 void Histo_1D(){
   SetMyStyle();
   
-  std::vector<Int_t> color_list = set_palette(palette, histo_names.size()); 
+  std::vector<Int_t> color_list = set_palette(palette, std::max(root_files.size(), histo_names.size()));
   
   double x_min = 1e100;
   double x_max = -1e100;
   double y_min = 1.e100;
   double y_max = -1.e100;
 
-  bool loop_on_files, loop_on_tgraphs;
-  size_t n_graph = 0;
-  if (root_files.size()>histo_names.size()){
-    std::cout << "Looping on files" << std::endl;
-    n_graph = root_files.size();
-    loop_on_files = true;
-    loop_on_tgraphs = false;
-  }
-  else if (root_files.size()<histo_names.size()){
-    std::cout << "Looping on tgraphs" << std::endl;
-    n_graph = histo_names.size();
-    loop_on_files = false;
-    loop_on_tgraphs = true;
-  }
-  else{
-    std::cout << "Looping on both" << std::endl;
-    n_graph = root_files.size();
-    loop_on_files = true;
-    loop_on_tgraphs = true;
-  }
-
   std::vector<TH1*> histos;
   std::vector<TEfficiency*> efficiencies;
 
-  for (size_t i = 0; i < n_graph; i++) {
-    TString file_name = loop_on_files ? root_files[i] : root_files[0];
+  auto inputs = pair_inputs(root_files, histo_names);
+  for (size_t i = 0; i < inputs.size(); i++) {
+    const TString& file_name = inputs[i].first;
+    const TString& obj_name  = inputs[i].second;
     TFile* input_file = TFile::Open(file_name);
     if (!input_file || input_file->IsZombie()) continue;
 
-    TString obj_name = loop_on_tgraphs ? histo_names[i] : histo_names[0];
     TObject* obj = input_file->Get(obj_name);
     if (!obj) {
       std::cout << "Object " << obj_name << " not found in " << file_name << std::endl;
       continue;
     }
+
+    // single_fit draws everything in black
+    const int color = single_fit ? -1 : palette_color(color_list, pick(color_idxs, i, int(i)));
 
     if (obj->InheritsFrom(TH1::Class()) || convert_eff_to_histo) {
       TH1* h = nullptr;
@@ -157,16 +139,10 @@ void Histo_1D(){
       if (rebin>1) h->Rebin(rebin);
       if (normalize) h->Scale(1./h->Integral());
 
-      int color_idx = (color_idxs.size()>0) ? color_idxs[i] : i;
-      if (single_fit) make_histo_cute(h, h_line_width, -1,
-                                      fill_alpha, show_marker, marker_size, marker_alpha);
-      else            make_histo_cute(h, h_line_width,  color_list[color_idx%color_list.size()],
-                                      fill_alpha, show_marker, marker_size, marker_alpha);
-
-      if (line_styles.size()>0) h->SetLineStyle(line_styles[i]);
+      make_histo_cute(h, h_line_width, color, fill_alpha, show_marker, marker_size, marker_alpha);
+      if (i < line_styles.size()) h->SetLineStyle(line_styles[i]);
       if (force_black_line) h->SetLineColor(kBlack);
-      
-      if (!histo_titles.empty()) h->SetTitle(histo_titles[i]);
+      if (i < histo_titles.size()) h->SetTitle(histo_titles[i]);
 
       histos.push_back(h);
 
@@ -177,16 +153,8 @@ void Histo_1D(){
     }
     else if (obj->InheritsFrom(TEfficiency::Class())) {
       TEfficiency* eff = static_cast<TEfficiency*>(obj);
-      if (!eff) continue;
-
-
-      int color_idx = (color_idxs.size()>0) ? color_idxs[i] : i;
-      if (single_fit) make_histo_cute(eff, h_line_width, -1,
-                                      fill_alpha, show_marker, marker_size, marker_alpha);
-      else            make_histo_cute(eff, h_line_width,  color_list[color_idx%color_list.size()],
-                                      fill_alpha, show_marker, marker_size, marker_alpha);
-      
-      if (!histo_titles.empty()) eff->SetTitle(histo_titles[i]);
+      make_histo_cute(eff, h_line_width, color, fill_alpha, show_marker, marker_size, marker_alpha);
+      if (i < histo_titles.size()) eff->SetTitle(histo_titles[i]);
 
       efficiencies.push_back(eff);
 
@@ -201,21 +169,8 @@ void Histo_1D(){
     }
   }
 
-  std::cout << x_min << " " << x_max << " " << y_min << " " << y_max << std::endl;
-  std::cout << "Eff size: " << efficiencies.size() << std::endl;
-  std::cout << "Histo size: " << histos.size() << std::endl;
-
-  std::cout << "Canvas name: " << canvas_name << std::endl;
-  if (horizontal_canvas){
-    canvas_width = 1600;
-    title_offset_y *= 0.8;
-    title_offset_x *= 0.9;
-    canvas_left_margin /= 1.2;
-  }
-  TCanvas* gc = new TCanvas(canvas_name, canvas_name, 0, 0, canvas_width, canvas_height);
-  gc->SetTopMargin(canvas_top_margin);   gc->SetBottomMargin(canvas_bottom_margin);
-  gc->SetLeftMargin(canvas_left_margin); gc->SetRightMargin(canvas_right_margin);
-  gc->cd();
+  if (horizontal_canvas) use_horizontal_canvas();
+  TCanvas* gc = make_canvas(canvas_name);
 
   if (y_min == 0 && log_y) y_min = min_y;
   
@@ -269,15 +224,7 @@ void Histo_1D(){
   const bool frame_is_drawn_frame = (frame->GetName() == TString("hframe"));
 
   frame->SetTitle(canvas_title);
-  frame->GetXaxis()->CenterTitle();                  frame->GetYaxis()->CenterTitle();
-  frame->GetXaxis()->SetTitle(title_x);              frame->GetYaxis()->SetTitle(title_y);
-  frame->GetXaxis()->SetTitleFont(font);             frame->GetYaxis()->SetTitleFont(font);
-  frame->GetXaxis()->SetTitleSize(title_font_size);  frame->GetYaxis()->SetTitleSize(title_font_size);
-  frame->GetXaxis()->SetTitleOffset(title_offset_x); frame->GetYaxis()->SetTitleOffset(title_offset_y);
-  frame->GetXaxis()->SetLabelFont(font);             frame->GetYaxis()->SetLabelFont(font);
-  frame->GetXaxis()->SetLabelSize(label_font_size);  frame->GetYaxis()->SetLabelSize(label_font_size);
-  frame->GetXaxis()->SetLabelOffset(label_offset_x); frame->GetYaxis()->SetLabelOffset(label_offset_y);
-  frame->GetXaxis()->SetTickLength(0.02);            frame->GetYaxis()->SetTickLength(0.02);
+  style_xy_axes(frame->GetXaxis(), frame->GetYaxis(), title_x, title_y);
 
 
   gc->SetLogy(log_y); gc->SetLogx(log_x);
@@ -331,14 +278,7 @@ void Histo_1D(){
   if (show_stat_box){
     gStyle->SetOptStat(0);
     gStyle->SetOptFit(111);
-    gPad->Update();
-    TPaveStats* stat_box = static_cast<TPaveStats*>(gPad->GetPrimitive("stats"));
-    if (stat_box) {
-      stat_box->SetBorderSize(0);
-      stat_box->SetTextFont(font);
-      stat_box->SetTextSize(title_font_size); 
-      stat_box->SetFillColorAlpha(kWhite, stat_box_alpha);
-    }
+    style_stat_box(stat_box_alpha);
   }
   else {
     gStyle->SetOptStat(0);
@@ -347,8 +287,7 @@ void Histo_1D(){
   }
 
   gPad->RedrawAxis();
-  if (dune_marker == "preliminary") Preliminary();
-  if (dune_marker == "mytag") MyTag();
+  draw_tag(dune_marker.Data());
   gc->Modified(); gc->Update();
   return;
 }

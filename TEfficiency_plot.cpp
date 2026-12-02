@@ -47,7 +47,9 @@ double legend_x2 = legend_x1+0.27;
 double legend_y2 = legend_y1+0.20;
 
 
-void TEfficiency_plot(){
+// Draw teff_name from root_file in two pads; returns the canvas.
+// Also used by Utils/TEfficiency_plot_loop.cpp.
+TCanvas* plot_efficiency(const TString& teff_name, const TString& canvas_name){
   SetMyStyle();
   
   font = 133;
@@ -67,14 +69,14 @@ void TEfficiency_plot(){
   TFile* input_file = TFile::Open(root_file);
   if (!input_file || input_file->IsZombie()) {
     std::cout << "Error opening file: " << root_file << std::endl;
-    return;
+    return nullptr;
   }
   TEfficiency* teff = nullptr;
   input_file->GetObject(teff_name, teff);
   if (!teff) {
     std::cout << "Error: TEfficiency object " << teff_name << " not found in file " << root_file << std::endl;
     input_file->Close();
-    return;
+    return nullptr;
   }
 
   TH1D* h_total = (TH1D*)teff->GetTotalHistogram();
@@ -86,10 +88,8 @@ void TEfficiency_plot(){
   make_histo_cute(h_passed, h_line_width, color_list[1], fill_alpha, show_marker, marker_size, marker_alpha);
   h_passed->SetLineColor(kBlack);
 
-  TCanvas* gc = new TCanvas(canvas_name, canvas_name, 0, 0, canvas_width, canvas_height);
   const double top_margin = canvas_top_margin*0.6;
-  gc->SetTopMargin(top_margin);   gc->SetBottomMargin(canvas_bottom_margin);
-  gc->SetLeftMargin(canvas_left_margin); gc->SetRightMargin(canvas_right_margin);
+  TCanvas* gc = make_canvas(canvas_name, top_margin);
   TPad *topPad = new TPad("topPad", "", 0.005, 0.3, 0.995, 0.995);
   TPad *bottomPad = new TPad("bottomPad", "", 0.005, 0.005, 0.995, 0.3);
   topPad->SetTopMargin(top_margin);
@@ -119,15 +119,11 @@ void TEfficiency_plot(){
     y_max = y_axis_up;
   }
   topFrame = topPad->DrawFrame(x_min, y_min, x_max, y_max);
-  topFrame->GetXaxis()->CenterTitle();                  topFrame->GetYaxis()->CenterTitle();
-  topFrame->GetXaxis()->SetTitle("");                   topFrame->GetYaxis()->SetTitle(histo_title_y);
-  topFrame->GetXaxis()->SetTitleFont(font);             topFrame->GetYaxis()->SetTitleFont(font);
-  topFrame->GetXaxis()->SetTitleSize(0);                topFrame->GetYaxis()->SetTitleSize(title_font_size);
-  topFrame->GetXaxis()->SetTitleOffset(title_offset_x); topFrame->GetYaxis()->SetTitleOffset(title_offset_y);
-  topFrame->GetXaxis()->SetLabelFont(font);             topFrame->GetYaxis()->SetLabelFont(font);
-  topFrame->GetXaxis()->SetLabelSize(0);                topFrame->GetYaxis()->SetLabelSize(label_font_size);
-  topFrame->GetXaxis()->SetLabelOffset(label_offset_x); topFrame->GetYaxis()->SetLabelOffset(label_offset_y);
-  topFrame->GetXaxis()->SetTickLength(0.01);            topFrame->GetYaxis()->SetTickLength(0.02);
+  style_xy_axes(topFrame->GetXaxis(), topFrame->GetYaxis(), "", histo_title_y);
+  // x axis is shown only on the bottom pad
+  topFrame->GetXaxis()->SetTitleSize(0);
+  topFrame->GetXaxis()->SetLabelSize(0);
+  topFrame->GetXaxis()->SetTickLength(0.01);
   topPad->SetLogy(log_y); topPad->SetLogx(log_x);
   topPad->SetGrid(hgrid_v, hgrid_h);
   // remove tick from the upper boarder
@@ -145,21 +141,17 @@ void TEfficiency_plot(){
 
   bottomPad->cd();
   TH1* bottomFrame;
-  if (x_min > h_total->GetXaxis()->GetXmin()) x_min = h_total->GetXaxis()->GetXmin();
+  // same x range as the top pad
   bottomFrame = bottomPad->DrawFrame(x_min, -0.1, x_max, 1.05);
-  bottomFrame->GetXaxis()->CenterTitle();                  bottomFrame->GetYaxis()->CenterTitle();
-  bottomFrame->GetXaxis()->SetTitle(title_x);              bottomFrame->GetYaxis()->SetTitle(eff_title_y);
-  bottomFrame->GetXaxis()->SetTitleFont(font);             bottomFrame->GetYaxis()->SetTitleFont(font);
-  bottomFrame->GetXaxis()->SetTitleSize(title_font_size);  bottomFrame->GetYaxis()->SetTitleSize(title_font_size);
-  bottomFrame->GetXaxis()->SetTitleOffset(title_offset_x); bottomFrame->GetYaxis()->SetTitleOffset(title_offset_y);
-  bottomFrame->GetXaxis()->SetLabelFont(font);             bottomFrame->GetYaxis()->SetLabelFont(font);
-  bottomFrame->GetXaxis()->SetLabelSize(label_font_size);  bottomFrame->GetYaxis()->SetLabelSize(label_font_size);
-  bottomFrame->GetXaxis()->SetLabelOffset(label_offset_x); bottomFrame->GetYaxis()->SetLabelOffset(label_offset_y);
-  bottomFrame->GetXaxis()->SetTickLength(0.02);            bottomFrame->GetYaxis()->SetTickLength(0.02);
+  style_xy_axes(bottomFrame->GetXaxis(), bottomFrame->GetYaxis(), title_x, eff_title_y);
   bottomPad->SetLogy(log_y); bottomPad->SetLogx(log_x);
   bottomPad->SetGrid(hgrid_v, hgrid_h);
   bottomFrame->SetNdivisions(505, "y");
   teff->Draw("same");
 
-  return;
+  return gc;
+}
+
+void TEfficiency_plot(){
+  plot_efficiency(teff_name, canvas_name);
 }

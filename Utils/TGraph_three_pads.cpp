@@ -13,7 +13,7 @@
 #include <iostream>
 #include <memory>
 
-#include "PlotterUtils.hpp"
+#include "../PlotterUtils.hpp"
 
 // --- Input and plot settings --------------------------------------
 constexpr int n_pads = 3;
@@ -85,8 +85,7 @@ void TGraph_three_pads()
     const auto color_list = set_palette(palette, n_pads);
     std::array<int, n_pads> colors;
     for (int i = 0; i < n_pads; ++i)
-        colors[i] = color_indices[i] < 0 ? kBlack
-                  : color_list.at(color_indices[i] % color_list.size());
+        colors[i] = palette_color(color_list, color_indices[i]);
     gStyle->SetOptStat(0);
     gStyle->SetOptTitle(0);
 
