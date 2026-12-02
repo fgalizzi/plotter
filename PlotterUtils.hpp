@@ -9,6 +9,7 @@
 #include "TStyle.h"
 #include "TLine.h"
 #include "TCanvas.h"
+#include <TBox.h>
 #include <TFile.h>
 #include <TLegend.h>
 #include <TLegendEntry.h>
@@ -57,16 +58,6 @@ const TColor kOIVermilion(TColor::GetFreeColorIndex(), 0.80, 0.40, 0.00);
 const TColor kBlack_(TColor::GetFreeColorIndex(), 0., 0., 0.);
 const TColor kWhite_(TColor::GetFreeColorIndex(), 1., 1., 1.);
 
-// Most used so far
-// std::vector<TColor> TColor_list = {kOIOrange, kOISkyBlue, kOIBlueGreen,
-//                                   kOIYellow, kOIBlue, kOIVermilion, kOIRedPurple};
-// Rainbow - inspired
-// std::vector<TColor> TColor_list = {kOIOrange, kOIYellow, kOISkyBlue, kOIBlue, kOIBlueGreen,
-//                                     kOIVermilion, kOIRedPurple};
-// std::vector<TColor> TColor_list = {kOIRedPurple, kOIVermilion, kOIOrange, kOIYellow,
-//                                   kOISkyBlue, kOIBlue, kOIBlueGreen};
-// std::vector<TColor> color_list = {kOIBlueGreen, kOIBlueGreen, kOIBlue, kOISkyBlue, kOIYellow,
-                                  // kOIOrange, kOIVermilion, kOIRedPurple};
 // DUNE
 std::vector<TColor> TColor_list  = {kOIVermilion, kOISkyBlue, kOIOrange,
                                     kOIBlueGreen, kOIRedPurple, kOIBlue, kOIYellow, kBlack_};  
@@ -129,6 +120,8 @@ inline std::vector<Int_t> set_palette(std::string palette = "Default", int n_col
       dune_white_colors.push_back(color.GetNumber());
     }
     return dune_white_colors;
+  } else if (palette == "fit") {
+    return {kBlack, kRed};
   } else {
     std::vector<Int_t> default_colors;
     for (const auto& color : TColor_list) {
@@ -226,9 +219,13 @@ inline void SetMyStyle(){
   // Frame ------------------------------------------------
   gStyle->SetFrameLineWidth(1);
 
-  // Palette 
+  // Palette ----------------------------------------------
   gStyle->SetPalette(kSunset); 
   gStyle->SetNumberContours(255);
+
+  // Grid -------------------------------------------------
+  gStyle->SetGridStyle(1);
+  gStyle->SetGridColor(TColor::GetColorTransparent(kGray+1, 0.20));
 }
 
 inline void CenterTitles(TH1 *histo)
@@ -337,13 +334,20 @@ T* g_allign_maximum(T* g, double max_position_percentage){
   return g2;
 }
 
-
-template<typename T>
-void g_normalize(T* g, double scale, bool norm=1){
+inline void g_normalize(TGraph* g, double scale, bool norm=1){
   double max = TMath::MaxElement(g->GetN(), g->GetY());
   if (!norm) max = 1.;
   for (int i=0; i<g->GetN(); i++){
     g->SetPointY(i, g->GetPointY(i)*scale/max);
+  }
+}
+
+inline void g_normalize(TGraphErrors* g, double scale, bool norm=1){
+  double max = TMath::MaxElement(g->GetN(), g->GetY());
+  if (!norm) max = 1.;
+  for (int i=0; i<g->GetN(); i++){
+    g->SetPointY(i, g->GetPointY(i)*scale/max);
+    std::cout << g->GetPointY(i) << std::endl;
     if (g->InheritsFrom(TGraphErrors::Class()) || g->InheritsFrom(TGraphAsymmErrors::Class()))
       g->SetPointError(i, g->GetErrorX(i), g->GetErrorY(i)*scale/max);
   }
@@ -370,73 +374,131 @@ inline void g_subract_first_point_yvalue(TGraph* graph) {
   for (int i = 0; i < n; ++i) graph->SetPointY(i, graph->GetY()[i] - y0);
 }
 
+template<typename T>
+inline void g_remove_points(T* graph, const std::vector<int>& indices_to_remove) {
+  for (auto& index : indices_to_remove) {
+    graph->RemovePoint(index);
+  }
+}
+
 // --- LINES ---------------------------------------------------------
 inline TLine* make_line(double x1, double y1, double x2, double y2,
-                 int color = kGray+2, int width = 2, int style = 7) {
+                 int color = kGray+2, int width = 2, int style = 7, double opacity = 0.) {
   std::cout << x1 << " " << x2 << " " << y1 << " " << y2 << std::endl;
   TLine* line = new TLine(x1, y1, x2, y2);
-  line->SetLineColor(color);
+  line->SetLineColorAlpha(color, opacity);
   line->SetLineWidth(width);
   line->SetLineStyle(style);
   return line;
 }
 
-inline TLine* make_horizontal_line(double y, TMultiGraph* mg,
+inline TLine* make_horizontal_line(double y, TMultiGraph* mg = nullptr,
                             int color = kGray+2, int width = 2, int style = 7,
-                            double x_min = 0., double x_max = 0.) {
+                            double x_min = 0., double x_max = 0., double opacity = 0.) {
   if (x_min == x_max) {
     x_min = mg->GetXaxis()->GetXmin();
     x_max = mg->GetXaxis()->GetXmax();
   }
   std::cout << "Horizontal line: " << x_min << " " << x_max << " " << y << std::endl;
-  return make_line(x_min, y, x_max, y, color, width, style);
+  return make_line(x_min, y, x_max, y, color, width, style, opacity);
 }
 
 inline TLine* make_vertical_line(double x, TMultiGraph* mg,
                           int color = kGray+2, int width = 2, int style = 7,
-                          double y_min = 0., double y_max = 0.) {
+                          double y_min = 0., double y_max = 0., double opacity = 0.) {
   if (y_min == y_max) {
     y_min = mg->GetYaxis()->GetXmin();
     y_max = mg->GetYaxis()->GetXmax();
   }
   std::cout << "Vertical line: " << x << " " << y_min << " " << y_max << std::endl;
-  return make_line(x, y_min, x, y_max, color, width, style);
+  return make_line(x, y_min, x, y_max, color, width, style, opacity);
 }
 
+// --- BANDS ---------------------------------------------------------
+
+inline TBox* make_band(double x1, double y1, double x2, double y2,
+                       int color = kGray + 2, double alpha = 0.25) {
+  auto* band = new TBox(std::min(x1, x2), std::min(y1, y2),
+                        std::max(x1, x2), std::max(y1, y2));
+
+  band->SetFillStyle(1001); // Solid fill
+  band->SetFillColorAlpha(color, alpha);
+  band->SetLineWidth(0);   // No outline
+
+  return band;
+}
+
+inline TBox* make_horizontal_band(double y, double half_width,
+                                  TMultiGraph* mg,
+                                  int color = kGray + 2,
+                                  double alpha = 0.25,
+                                  double x_min = 0.,
+                                  double x_max = 0.) {
+  if (x_min == x_max) {
+    x_min = mg->GetXaxis()->GetXmin();
+    x_max = mg->GetXaxis()->GetXmax();
+  }
+
+  return make_band(x_min, y-half_width, x_max, y+half_width, color, alpha);
+}
+
+inline TBox* make_vertical_band(double x_low, double x_high,
+                                TMultiGraph* mg,
+                                int color = kGray + 2,
+                                double alpha = 0.25,
+                                double y_min = 0.,
+                                double y_max = 0.) {
+  if (y_min == y_max) {
+    y_min = mg->GetYaxis()->GetXmin();
+    y_max = mg->GetYaxis()->GetXmax();
+  }
+
+  return make_band(x_low, y_min, x_high, y_max, color, alpha);
+}
 
 // --- LEGENDS -------------------------------------------------------
-// template<typename T>
-// inline TLegend* build_legend(T* gc, const char* opt="lpe", float legend_marker_size=1,
-//                       double x1=0.7, double y1=0.7, double x2=0.9, double y2=0.9,
-//                       int n_columns=1, float margin=0.4, float fill_alpha=0.0) {
-//   TLegend* legend = gc->BuildLegend(x1, y1, x2, y2);
-//   legend->SetFillStyle(0);
-//   legend->SetBorderSize(0);
-//   legend->SetTextSize(0.046);
-//   legend->SetTextFont(42);
-//   legend->SetNColumns(n_columns);;
-//   legend->SetEntrySeparation(0.2);
-//   legend->SetMargin(margin);
-//   if (fill_alpha > 0.0) legend->SetFillStyle(1001); // Solid fill
-//   else                  legend->SetFillStyle(0); // No fill
-//   legend->SetFillColorAlpha(kWhite, fill_alpha);
-//
-//   TList* entries = legend->GetListOfPrimitives();
-//
-//   TIter next(entries);
-//     TObject* obj;
-//     while ((obj = next())) {
-//     TLegendEntry* entry = dynamic_cast<TLegendEntry*>(obj);
-//     if (entry) {
-//       entry->SetOption(opt);
-//       printf("Legend entry: %s, option: %s\n", entry->GetLabel(), entry->GetOption());
-//       entry->SetMarkerSize(6);
-//     }
-//   }
-//
-//   return legend;
-// }
-//
+template<typename T>
+inline TLegend* build_legendh(T* gc, const char* opt="lpe", float legend_marker_size=1,
+                              double x1=0.7, double y1=0.7, double x2=0.9, double y2=0.9,
+                              int n_columns=1, float margin=0.4, float fill_alpha=0.0) {
+
+  TLegend* legend = new TLegend(x1, y1, x2, y2);
+
+  legend->SetBorderSize(0);
+  legend->SetTextSize(label_font_size);
+  legend->SetTextFont(font);
+  legend->SetNColumns(n_columns);
+  legend->SetEntrySeparation(0.2);
+  legend->SetMargin(margin);
+  if (fill_alpha > 0.0) {
+    legend->SetFillStyle(1001);
+    legend->SetFillColorAlpha(kWhite, fill_alpha);
+  }
+  else {
+    legend->SetFillStyle(0);
+  }
+
+  TList* primitives = gc->GetListOfPrimitives();
+
+  TIter next(primitives);
+  TObject* obj;
+
+  while ((obj = next())) {
+    TH1* h = dynamic_cast<TH1*>(obj);
+    if (!h) continue;
+
+    TH1* hl = dynamic_cast<TH1*>(h->Clone());
+    hl->SetDirectory(nullptr);
+    hl->SetMarkerSize(legend_marker_size);
+
+    legend->AddEntry(hl, h->GetTitle(), opt);
+    printf("Legend entry: %s, option: %s\n",
+           h->GetTitle(), opt);
+  }
+
+  return legend;
+}
+
 template<typename T>
 inline TLegend* build_legend(T* gc,
                              const char* opt="lpe",
@@ -487,4 +549,13 @@ inline TLegend* build_legend(T* gc,
     }
 
     return legend;
+}
+
+void RemoveLegendEntries(TLegend* legend, const std::vector<int>& indices){
+  auto entries = legend->GetListOfPrimitives();
+  // Example: remove a specific label
+  for (auto& index : indices) {
+    auto entry = dynamic_cast<TLegendEntry *>(entries->At(index));
+    entries->Remove(entry);
+  }
 }

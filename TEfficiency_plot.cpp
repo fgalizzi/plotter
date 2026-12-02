@@ -3,15 +3,15 @@
 #include "TEfficiency.h"
 #include "PlotterUtils.hpp"
 
-TString root_file   =  "./projects/NP04_PDS_article/SelfTrigger/AnaST_Ch_11121.root";
-TString teff_name   =  "Run_32099/he_efficiency_nofit;1";
-TString canvas_name = "./projects/NP04_PDS_article/SelfTrigger/EffHisto";
+TString root_file   =  "";
+TString teff_name   =  "";
+TString canvas_name = "";
 
 // --- Histo Title --------------------------------------------------
-TString h_total_title  = "External trigger";
-TString h_passed_title = "Self trigger";
+TString h_total_title  = "";
+TString h_passed_title = "";
 // --- Axis title ---------------------------------------------------
-TString title_x = "PE";
+TString title_x = "";
 TString histo_title_y = "Counts";
 TString eff_title_y = "Efficiency";
 // --- Axis range ---------------------------------------------------
@@ -37,20 +37,21 @@ double marker_alpha = 1.;
 // --- Legend settings ----------------------------------------------
 int legend_ncolumns = 1;
 float legend_fill_alpha = 1.0; // Fill alpha of the legend
+float legend_marker_size = 1.5;
 float margin = 0.17;
 const char* entry_opt = "p"; // Options for the legend entries
-double legend_x1 = 0.6;
-double legend_y1 = 0.65;
-double legend_x2 = 0.82;
-double legend_y2 = 0.85;
+double legend_x1 = 0.63;
+double legend_y1 = 0.70;
+double legend_x2 = legend_x1+0.27;
+double legend_y2 = legend_y1+0.20;
 
 
 void TEfficiency_plot(){
   SetMyStyle();
   
-  font = 43;
-  title_font_size = 35;
-  label_font_size = 35;
+  font = 133;
+  title_font_size = 45;
+  label_font_size = 42;
   title_offset_x = 0.8;
   label_offset_x = 0.01;
   label_offset_y = 0.01;
@@ -77,19 +78,29 @@ void TEfficiency_plot(){
 
   TH1D* h_total = (TH1D*)teff->GetTotalHistogram();
   h_total->SetTitle(h_total_title);
-  make_histo_cute(h_total,  h_line_width, color_list[0], fill_alpha, show_marker, marker_alpha);
+  make_histo_cute(h_total,  h_line_width, color_list[2], fill_alpha, show_marker, marker_alpha);
+  h_total->SetLineColor(kBlack);
   TH1D* h_passed = (TH1D*)teff->GetPassedHistogram();
   h_passed->SetTitle(h_passed_title);
   make_histo_cute(h_passed, h_line_width, color_list[1], fill_alpha, show_marker, marker_alpha);
+  h_passed->SetLineColor(kBlack);
 
   TCanvas* gc = new TCanvas(canvas_name, canvas_name, 0, 0, canvas_width, canvas_height);
+  canvas_top_margin *= 0.6;
+  gc->SetTopMargin(canvas_top_margin);   gc->SetBottomMargin(canvas_bottom_margin);
+  gc->SetLeftMargin(canvas_left_margin); gc->SetRightMargin(canvas_right_margin);
   TPad *topPad = new TPad("topPad", "", 0.005, 0.3, 0.995, 0.995);
   TPad *bottomPad = new TPad("bottomPad", "", 0.005, 0.005, 0.995, 0.3);
+  topPad->SetTopMargin(canvas_top_margin);
+  topPad->SetLeftMargin(canvas_left_margin*1.1);
+  topPad->SetRightMargin(canvas_right_margin);
+  topPad->SetBottomMargin(0.012);
+  bottomPad->SetTopMargin(0.022);
+  bottomPad->SetLeftMargin(canvas_left_margin*1.1);
+  bottomPad->SetRightMargin(canvas_right_margin);
+  bottomPad->SetBottomMargin(0.32);
   topPad->Draw();
   bottomPad->Draw();
-  topPad->SetBottomMargin(0.01);
-  bottomPad->SetTopMargin(0.01);
-  bottomPad->SetBottomMargin(0.3);
   
   topPad->cd();
   TH1* topFrame;
@@ -123,9 +134,9 @@ void TEfficiency_plot(){
   
   h_total->Draw("hist same");
   h_passed->Draw("hist same");
-  auto legend = build_legend(topPad, entry_opt,
-                             legend_x1, legend_y1, legend_x2, legend_y2,
-                             legend_ncolumns, margin, legend_fill_alpha);
+  auto legend = build_legendh(topPad, entry_opt, legend_marker_size,
+                              legend_x1, legend_y1, legend_x2, legend_y2,
+                              legend_ncolumns, margin, legend_fill_alpha);
   legend->SetTextFont(font); legend->SetTextSize(label_font_size);
   auto entries = legend->GetListOfPrimitives();
   auto entry = static_cast<TLegendEntry*>(entries->At(0));

@@ -13,19 +13,13 @@ int N = 1000; // Number of points for the averaged graph
 // ******************************************************************
 // *** Files, TGraphs and settings **********************************
 std::vector<TString> root_files   =  {
-  "./projects/Thesis/data/Chapter4/CB_ST_SelfTriggerResults_Ch10400.root",
-  "./projects/Thesis/data/Chapter4/CB_ST_SelfTriggerResults_Ch10402.root",
-  "./projects/Thesis/data/Chapter4/CB_ST_SelfTriggerResults_Ch10403.root",
 };
 
 // If any subfolder, name can be "subfolder1/trgraph_name;1"
 std::vector<TString> tgraph_names =  {
-  "g_effAt3peFit_ThrCal_it_10400;1",
-  "g_effAt3peFit_ThrCal_it_10402;1",
-  "g_effAt3peFit_ThrCal_it_10403;1",
 };
 
-TString out_file_name = "./projects/Thesis/data/Chapter4/CB_ST_SelfTriggerResults_3PEeff_Avg.root";
+TString out_file_name = "";
 
 void AverageGraphs()
 {

@@ -77,6 +77,7 @@ std::vector<std::pair<std::string, std::vector<double>>> read_vec_pair_CSV(const
     size_t col_index = 0;
 
     while (std::getline(ss, value, ',') && col_index < data.size()) {
+      std::cout << value << std::endl; 
       try {
         if (!value.empty()) {
           data[col_index].second.push_back(std::stod(value)); // Convert to double
@@ -142,9 +143,7 @@ void create_tgraph_from_csv(std::string csv_file_name,
                             std::string y_col_name = "",
                             std::string folder = "") {
   std::vector<std::pair<std::string, std::vector<double>>> data;
-  std::cout << "d" << std::endl;
   data = read_vec_pair_CSV(csv_file_name);
-  std::cout << "d" << std::endl;
 
   if (x_col_name == "") {
     x_col_name = data[0].first; // Default to the first column
