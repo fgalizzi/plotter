@@ -78,6 +78,11 @@ int legend_ncolumns = 1;
 float legend_fill_alpha = 0.; // Fill alpha of the legend
 float margin = 0.15;
 float legend_marker_size = 1.5;
+// Legend position: "auto" puts it in the frame corner covering the fewest
+// data points and prints the coordinates to pin it; "tr", "tl", "tc", "br",
+// "bl", "bc" force a corner; "manual" uses legend_x1..legend_y2 below.
+// The box size follows the entries; the text size is never changed.
+std::string legend_pos = "auto";
 double legend_x1 = 0.69;
 double legend_x2 = legend_x1+0.30;
 double legend_y1 = 0.71;
@@ -267,14 +272,6 @@ void Histo_1D(){
     }
   } 
 
-  if (plot_legend){
-    auto legend = build_legendh(gc, entry_opt, legend_marker_size,
-                               legend_x1, legend_y1, legend_x2, legend_y2,
-                               legend_ncolumns, margin, legend_fill_alpha);
-    if (header[0] != '\0') legend->SetHeader(header);
-    legend->Draw();
-    RemoveLegendEntries(legend, legend_entries_to_remove);
-  }
   if (show_stat_box){
     gStyle->SetOptStat(0);
     gStyle->SetOptFit(111);
@@ -286,8 +283,20 @@ void Histo_1D(){
     gStyle->SetOptTitle(0);
   }
 
-  gPad->RedrawAxis();
   draw_tag(dune_marker.Data());
+
+  // Legend last, so it can avoid data, stat box and tag
+  if (plot_legend){
+    auto legend = build_legendh(gc, entry_opt, legend_marker_size,
+                               legend_x1, legend_y1, legend_x2, legend_y2,
+                               legend_ncolumns, margin, legend_fill_alpha);
+    if (header[0] != '\0') legend->SetHeader(header);
+    RemoveLegendEntries(legend, legend_entries_to_remove);
+    place_legend(legend, gc, legend_pos);
+    legend->Draw();
+  }
+
+  gPad->RedrawAxis();
   gc->Modified(); gc->Update();
   return;
 }

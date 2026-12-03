@@ -83,6 +83,11 @@ float legend_fill_alpha = 0.; // Fill alpha of the legend
 float margin = 0.2;
 const char* entry_opt = "p"; // Options for the legend entries
 float legend_marker_size = 1.7;
+// Legend position: "auto" puts it in the frame corner covering the fewest
+// data points and prints the coordinates to pin it; "tr", "tl", "tc", "br",
+// "bl", "bc" force a corner; "manual" uses legend_x1..legend_y2 below.
+// The box size follows the entries; the text size is never changed.
+std::string legend_pos = "auto";
 double legend_x1 = 0.74;
 double legend_x2 = legend_x1+0.15;
 double legend_y1 = 0.69;
@@ -215,19 +220,21 @@ void TMultiGraph_line(){
   add_ref_lines(ref_lines, false, v_lines_x, v_lines_y1, v_lines_y2, y_axis_low, y_axis_up,
                 line_colors(v_lines_x, v_lines_color_indices), v_lines_opacities, 0.3, v_bands_hw);
 
-  // --- Legend ---------------------------------------------------------------
-  if (show_legend){
-    auto legend = build_legend(gc, entry_opt,
-                               legend_x1, legend_y1, legend_x2, legend_y2,
-                               legend_ncolumns, margin, legend_fill_alpha, legend_marker_size, mg);
-    if (header[0] != '\0') legend->SetHeader(header);
-    legend->Draw();
-    RemoveLegendEntries(legend, legend_entries_to_remove);
-  }
   ref_lines.Draw();
   for (auto* g_line : g_lines) g_line->Draw("L");
 
   draw_tag(dune_marker);
   if (show_stat_box) style_stat_box(stat_box_alpha);
+
+  // --- Legend (last, so it can avoid data, stat box and tag) -----------------
+  if (show_legend){
+    auto legend = build_legend(gc, entry_opt,
+                               legend_x1, legend_y1, legend_x2, legend_y2,
+                               legend_ncolumns, margin, legend_fill_alpha, legend_marker_size, mg);
+    if (header[0] != '\0') legend->SetHeader(header);
+    RemoveLegendEntries(legend, legend_entries_to_remove);
+    place_legend(legend, gc, legend_pos);
+    legend->Draw();
+  }
   gc->Modified(); gc->Update();
 }

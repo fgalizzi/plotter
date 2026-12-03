@@ -19,6 +19,8 @@
 #include <TGaxis.h>
 #include "TLatex.h"
 #include "TPaveStats.h"
+#include "TPave.h"
+#include <map>
 #include "TGraphErrors.h"
 #include "TGraphAsymmErrors.h"
 #include "Rtypes.h"
@@ -29,6 +31,8 @@
 #include <string>
 #include <vector>
 #include <iostream>
+#include <cmath>
+#include <cstdio>
 
 
 // --- STYLE --------------------------------------------------------
@@ -387,28 +391,21 @@ inline TH1* get_histo_from_eff(TEfficiency* eff){
 }
 
 // --- GRAPHS -------------------------------------------------------
-// Returns a clone of g with the y values (and y errors) rolled so that the
-// maximum sits at max_position_percentage of the points.
 template<typename T>
 T* g_allign_maximum(T* g, double max_position_percentage){
-  const int n = g->GetN();
-  if (n == 0) return g;
+  std::vector<double> y, x;
 
-  T* g2 = static_cast<T*>(g->Clone());
-  const double* y = g2->GetY();
-  const int max_index = std::distance(y, std::max_element(y, y + n));
-  const int roll = -max_index + int(max_position_percentage*double(n));
+  int n = g->GetN();
 
-  auto roll_array = [&](double* a){
-    if (!a) return;
-    std::vector<double> v(a, a + n);
-    vector_roll(v, roll);
-    std::copy(v.begin(), v.end(), a);
-  };
-  roll_array(g2->GetY());
-  roll_array(g2->GetEY());
-  roll_array(g2->GetEYlow());
-  roll_array(g2->GetEYhigh());
+  for (int i = 0; i < n; ++i) {
+    x.push_back(g->GetX()[i]);
+    y.push_back(g->GetY()[i]);
+  }
+
+  int max_index = std::distance(y.begin(), std::max_element(y.begin(), y.end())); 
+  vector_roll(y, -max_index+int(max_position_percentage*double(n)));
+
+  T* g2 = new T(n, &x[0], &y[0]);
 
   return g2;
 }
@@ -682,4 +679,215 @@ inline void RemoveLegendEntries(TLegend* legend, const std::vector<int>& indices
     TObject* entry = entries->At(index + offset);
     if (entry) entries->Remove(entry);
   }
+}
+
+// --- AUTOMATIC LEGEND PLACEMENT ------------------------------------
+// place_legend() sizes a legend from its entries (the text size is never
+// changed) and puts it in the corner of the plotting frame that covers the
+// fewest data points. It prints the coordinates so the same box can be
+// pinned with legend_pos = "manual" over several plots.
+namespace legend_auto {
+
+struct Box { double x1, y1, x2, y2; };
+
+inline double pad_width_px(TVirtualPad* pad)  { return pad->GetWw()*pad->GetAbsWNDC(); }
+inline double pad_height_px(TVirtualPad* pad) { return pad->GetWh()*pad->GetAbsHNDC(); }
+
+// Text height in pixels: precision-3 fonts (e.g. 133) are already in pixels,
+// the others are a fraction of the smaller pad dimension.
+inline double text_px(TVirtualPad* pad, Font_t text_font, Float_t size) {
+  if (text_font % 10 == 3) return size;
+  return size * std::min(pad_width_px(pad), pad_height_px(pad));
+}
+
+inline double label_width_px(TVirtualPad* pad, const char* label, Font_t text_font, Float_t size) {
+  TVirtualPad* saved = gPad;
+  pad->cd();
+  TLatex t(0., 0., label);
+  t.SetTextFont(text_font);
+  t.SetTextSize(size);
+  UInt_t w = 0, h = 0;
+  t.GetBoundingBox(w, h);
+  if (saved) saved->cd();
+  return w;
+}
+
+// User coordinates -> pad NDC (log axes handled by XtoPad / YtoPad)
+inline bool to_ndc(TVirtualPad* pad, double x, double y, double& u, double& v) {
+  u = (pad->XtoPad(x) - pad->GetX1()) / (pad->GetX2() - pad->GetX1());
+  v = (pad->YtoPad(y) - pad->GetY1()) / (pad->GetY2() - pad->GetY1());
+  return std::isfinite(u) && std::isfinite(v);
+}
+
+// What the legend should not cover, in pad NDC
+struct Obstacles {
+  std::vector<std::pair<double, double>> points;   // graph points, error ends, line samples
+  std::vector<Box> columns;                        // histogram bins, from frame bottom to bin top
+  std::vector<Box> boxes;                          // stat boxes, other legends, text
+};
+
+inline void add_graph(TVirtualPad* pad, TGraph* g, Obstacles& obs) {
+  double pu = 0., pv = 0.;
+  bool has_prev = false;
+  for (int i = 0; i < g->GetN(); i++) {
+    const double x = g->GetX()[i], y = g->GetY()[i];
+    double u, v;
+    if (!to_ndc(pad, x, y, u, v)) { has_prev = false; continue; }
+    obs.points.emplace_back(u, v);
+    // error bar ends
+    const double el = std::max(0., g->GetErrorYlow(i)), eh = std::max(0., g->GetErrorYhigh(i));
+    double eu, ev;
+    if (el > 0. && to_ndc(pad, x, y - el, eu, ev)) obs.points.emplace_back(eu, ev);
+    if (eh > 0. && to_ndc(pad, x, y + eh, eu, ev)) obs.points.emplace_back(eu, ev);
+    // the line between consecutive points
+    if (has_prev) {
+      const int n_samples = 10;
+      for (int k = 1; k < n_samples; k++) {
+        const double t = double(k)/n_samples;
+        obs.points.emplace_back(pu + t*(u - pu), pv + t*(v - pv));
+      }
+    }
+    pu = u; pv = v; has_prev = true;
+  }
+}
+
+inline void add_histo(TVirtualPad* pad, TH1* h, Obstacles& obs) {
+  const TAxis* ax = h->GetXaxis();
+  const double bottom = pad->GetBottomMargin();
+  for (int b = ax->GetFirst(); b <= ax->GetLast(); b++) {
+    const double top = h->GetBinContent(b) + h->GetBinError(b);
+    double u1, u2, v, dummy;
+    if (!to_ndc(pad, ax->GetBinLowEdge(b), top, u1, v)) continue;
+    if (!to_ndc(pad, ax->GetBinUpEdge(b), top, u2, dummy)) continue;
+    obs.columns.push_back({u1, bottom, u2, v});
+  }
+}
+
+inline void collect(TVirtualPad* pad, TObject* legend, Obstacles& obs) {
+  TIter next(pad->GetListOfPrimitives());
+  while (TObject* obj = next()) {
+    if (obj == legend) continue;
+    if (auto* mg = dynamic_cast<TMultiGraph*>(obj)) {
+      TIter next_g(mg->GetListOfGraphs());
+      while (TObject* g = next_g()) add_graph(pad, static_cast<TGraph*>(g), obs);
+    }
+    else if (auto* g = dynamic_cast<TGraph*>(obj)) add_graph(pad, g, obs);
+    else if (auto* eff = dynamic_cast<TEfficiency*>(obj)) {
+      if (auto* pg = eff->GetPaintedGraph()) add_graph(pad, pg, obs);
+    }
+    else if (auto* h = dynamic_cast<TH1*>(obj)) {
+      if (h->GetDimension() == 1 && TString(h->GetName()) != "hframe") add_histo(pad, h, obs);
+    }
+    else if (auto* pave = dynamic_cast<TPave*>(obj)) {
+      obs.boxes.push_back({pave->GetX1NDC(), pave->GetY1NDC(), pave->GetX2NDC(), pave->GetY2NDC()});
+    }
+    else if (auto* txt = dynamic_cast<TLatex*>(obj)) {
+      double u = txt->GetX(), v = txt->GetY();
+      if (txt->TestBit(TLatex::kTextNDC) || to_ndc(pad, txt->GetX(), txt->GetY(), u, v))
+        obs.boxes.push_back({u - 0.01, v - 0.01, u + 0.01, v + 0.01});
+    }
+  }
+}
+
+inline bool overlaps(const Box& a, const Box& b) {
+  return a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
+}
+
+// Data points under the box (stat boxes and text count as 1000)
+inline int score(const Box& box, const Obstacles& obs) {
+  const double pad = 0.01; // keep a small gap around the data
+  const Box b{box.x1 - pad, box.y1 - pad, box.x2 + pad, box.y2 + pad};
+  int n = 0;
+  for (const auto& p : obs.points)
+    if (p.first > b.x1 && p.first < b.x2 && p.second > b.y1 && p.second < b.y2) n++;
+  for (const auto& c : obs.columns) if (overlaps(b, c)) n += 3;
+  for (const auto& o : obs.boxes)   if (overlaps(b, o)) n += 1000;
+  return n;
+}
+
+} // namespace legend_auto
+
+/// pos: "auto" (best corner), "tr", "tl", "tc", "br", "bl", "bc" (that
+/// corner, size from the entries), or "manual" (leave the legend as built).
+/// Call after the data, stat box and tags are drawn, before legend->Draw().
+inline void place_legend(TLegend* legend, TVirtualPad* pad, const std::string& pos = "auto",
+                         double row_spacing = 1.2) {
+  using namespace legend_auto;
+  if (pos == "manual") return;
+
+  pad->Modified();
+  if (pad->GetCanvas()) pad->GetCanvas()->Update(); // sets ranges and creates the stat box
+
+  // --- Size from the entries, text size fixed
+  const Font_t text_font = legend->GetTextFont();
+  const Float_t size = legend->GetTextSize();
+  const double tpx = text_px(pad, text_font, size);
+  const int ncol = std::max(1, legend->GetNColumns());
+
+  int n_entries = 0;
+  bool has_header = false;
+  double max_label = 0., header_label = 0.;
+  TIter next(legend->GetListOfPrimitives());
+  while (auto* entry = static_cast<TLegendEntry*>(next())) {
+    const double w = label_width_px(pad, entry->GetLabel(), text_font, size);
+    if (TString(entry->GetOption()).Contains("h")) { has_header = true; header_label = w; }
+    else { n_entries++; max_label = std::max(max_label, w); }
+  }
+  if (n_entries == 0 && !has_header) return;
+
+  const int n_rows = (n_entries + ncol - 1)/ncol + (has_header ? 1 : 0);
+  const double column_px = max_label/(1. - legend->GetMargin()) + 0.9*tpx;
+  const double w = std::max(ncol*column_px, header_label + tpx) / pad_width_px(pad);
+  const double h = n_rows * row_spacing * tpx / pad_height_px(pad);
+
+  // --- Candidate corners inside the plotting frame
+  const double fx1 = pad->GetLeftMargin(),   fx2 = 1. - pad->GetRightMargin();
+  const double fy1 = pad->GetBottomMargin(), fy2 = 1. - pad->GetTopMargin();
+  const double ix = 0.02*(fx2 - fx1), iy = 0.03*(fy2 - fy1);
+  const double xc = 0.5*(fx1 + fx2 - w);
+  const std::vector<std::pair<std::string, Box>> corners = {
+    {"tr", {fx2 - ix - w, fy2 - iy - h, fx2 - ix,     fy2 - iy}},
+    {"tl", {fx1 + ix,     fy2 - iy - h, fx1 + ix + w, fy2 - iy}},
+    {"tc", {xc,           fy2 - iy - h, xc + w,       fy2 - iy}},
+    {"br", {fx2 - ix - w, fy1 + iy,     fx2 - ix,     fy1 + iy + h}},
+    {"bl", {fx1 + ix,     fy1 + iy,     fx1 + ix + w, fy1 + iy + h}},
+    {"bc", {xc,           fy1 + iy,     xc + w,       fy1 + iy + h}},
+  };
+  const std::map<std::string, std::string> names = {
+    {"tr", "top-right"}, {"tl", "top-left"}, {"tc", "top-centre"},
+    {"br", "bottom-right"}, {"bl", "bottom-left"}, {"bc", "bottom-centre"}};
+
+  Obstacles obs;
+  collect(pad, legend, obs);
+
+  // First corner with the lowest score wins, so the order above is the preference
+  std::string best_name;
+  Box best{};
+  int best_score = -1;
+  for (const auto& [name, box] : corners) {
+    if (pos != "auto" && pos != name) continue;
+    const int s = score(box, obs);
+    if (best_score < 0 || s < best_score) { best_score = s; best = box; best_name = name; }
+  }
+  if (best_score < 0) {
+    std::cout << "[legend] unknown legend_pos \"" << pos << "\", legend left as built" << std::endl;
+    return;
+  }
+
+  // Round to the printed precision, so pinning the printed values gives the same plot
+  for (double* c : {&best.x1, &best.y1, &best.x2, &best.y2}) *c = std::round(*c*1000.)/1000.;
+
+  // Before its first paint a TPave reads its NDC box from X1..Y2
+  legend->SetX1(best.x1);    legend->SetY1(best.y1);
+  legend->SetX2(best.x2);    legend->SetY2(best.y2);
+  legend->SetX1NDC(best.x1); legend->SetY1NDC(best.y1);
+  legend->SetX2NDC(best.x2); legend->SetY2NDC(best.y2);
+
+  std::printf("[legend] placed %s (%d data points under it). To keep it fixed:\n",
+              names.at(best_name).c_str(), best_score);
+  std::printf("  legend_pos = \"manual\";\n");
+  std::printf("  legend_x1 = %.3f; legend_y1 = %.3f; legend_x2 = %.3f; legend_y2 = %.3f;\n",
+              best.x1, best.y1, best.x2, best.y2);
+  if (best_score > 0)
+    std::printf("[legend] WARNING: no free corner, the legend covers data. Change the axis ranges.\n");
 }

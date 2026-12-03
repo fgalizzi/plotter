@@ -41,6 +41,11 @@ float legend_fill_alpha = 1.0; // Fill alpha of the legend
 float legend_marker_size = 1.5;
 float margin = 0.17;
 const char* entry_opt = "p"; // Options for the legend entries
+// Legend position: "auto" puts it in the frame corner covering the fewest
+// data points and prints the coordinates to pin it; "tr", "tl", "tc", "br",
+// "bl", "bc" force a corner; "manual" uses legend_x1..legend_y2 below.
+// The box size follows the entries; the text size is never changed.
+std::string legend_pos = "auto";
 double legend_x1 = 0.63;
 double legend_y1 = 0.70;
 double legend_x2 = legend_x1+0.27;
@@ -136,6 +141,7 @@ TCanvas* plot_efficiency(const TString& teff_name, const TString& canvas_name){
                               legend_x1, legend_y1, legend_x2, legend_y2,
                               legend_ncolumns, margin, legend_fill_alpha);
   legend->SetTextFont(font); legend->SetTextSize(label_font_size);
+  place_legend(legend, topPad, legend_pos);
   legend->Draw();
   topPad->RedrawAxis();
 
